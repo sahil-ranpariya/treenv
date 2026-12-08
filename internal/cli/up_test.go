@@ -380,3 +380,16 @@ func TestFolderExists(t *testing.T) {
 		t.Error("a folder that can't be stat'ed (EACCES) must not count as gone")
 	}
 }
+
+func TestUpCommittedEnvrcWarning(t *testing.T) {
+	src, wt, _ := setupRepo(t)
+	testutil.Write(t, src, ".envrc", "export API_PORT=8000\n")
+	testutil.Commit(t, src, "envrc")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	code, _, errs := runCmd(t, wt, t.TempDir(), "up")
+	const want = "treenv: warning: .envrc is committed; overrides written to .envrc.local, which direnv loads only if .envrc runs `source_env_if_exists .envrc.local`\n"
+	if code != 0 || !strings.Contains(errs, want) || strings.Contains(errs, ".envrc with plain dotenv") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	wantEnv(t, wt, ".envrc.local", map[string]string{"API_PORT": "8100"})
+}

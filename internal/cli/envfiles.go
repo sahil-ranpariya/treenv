@@ -219,7 +219,12 @@ func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) 
 		}
 	}
 	for _, s := range srcs {
-		if _, ok := writes[s.write]; ok && s.write != s.rel {
+		if _, ok := writes[s.write]; !ok || s.write == s.rel {
+			continue
+		}
+		if path.Base(s.rel) == ".envrc" {
+			warnings = append(warnings, fmt.Sprintf("%s is committed; overrides written to %s, which direnv loads only if .envrc runs `source_env_if_exists .envrc.local`", s.rel, s.write))
+		} else {
 			warnings = append(warnings, fmt.Sprintf("%s is committed; overrides written to %s (apps that load only %s with plain dotenv won't see them)", s.rel, s.write, path.Base(s.rel)))
 		}
 	}
