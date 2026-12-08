@@ -103,6 +103,10 @@ scoop install treenv
 go install github.com/sahil-ranpariya/treenv/cmd/treenv@latest
 ```
 
+The binary is not signed or notarized yet. If macOS blocks it, allow it in System Settings > Privacy & Security, or run `xattr -dr com.apple.quarantine "$(brew --prefix)/bin/treenv"`.
+
+Linux: use the GitHub Releases archive or `go install`.
+
 Or download a binary from [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases).
 
 ## Design

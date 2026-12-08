@@ -26,6 +26,10 @@ homebrew_casks:
       token: "{{ .Env.TAP_GITHUB_TOKEN }}"
     homepage: https://github.com/sahil-ranpariya/treenv
     description: Per-worktree ports, env files, Docker Compose and dependencies for git worktrees
+    caveats: |
+      treenv is not signed or notarized yet. If macOS blocks it, allow it in
+      System Settings > Privacy & Security, or run:
+        xattr -dr com.apple.quarantine "$(brew --prefix)/bin/treenv"
 
 scoops:
   - repository:
