@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/sahil030804/treenv/internal/cli"
+	"github.com/sahil-ranpariya/treenv/internal/cli"
 )
 
 // version is set by goreleaser via -X main.version.

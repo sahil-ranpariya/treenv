@@ -1,4 +1,4 @@
-module github.com/sahil030804/treenv
+module github.com/sahil-ranpariya/treenv
 
 go 1.24
 

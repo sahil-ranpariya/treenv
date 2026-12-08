@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sahil030804/treenv/internal/testutil"
+	"github.com/sahil-ranpariya/treenv/internal/testutil"
 )
 
 func TestAddWorktreeNewExistingRemote(t *testing.T) {

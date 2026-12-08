@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sahil030804/treenv/internal/testutil"
+	"github.com/sahil-ranpariya/treenv/internal/testutil"
 )
 
 func TestParsePorcelain(t *testing.T) {

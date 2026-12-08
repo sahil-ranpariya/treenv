@@ -157,7 +157,7 @@ That's the whole schema in v1.
 - `internal/install` (lockfile table)
 - `internal/compose` (config JSON in, override out)
 - Only dependency: `github.com/BurntSushi/toml`.
-- Module path: `github.com/sahil030804/treenv`.
+- Module path: `github.com/sahil-ranpariya/treenv`.
 
 ## Left to the implementer
 - Exact output wording.
