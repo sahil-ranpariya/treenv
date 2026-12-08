@@ -1,0 +1,68 @@
+package ports
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestOwned(t *testing.T) {
+	env := map[string]string{"PORT": "3000", "DB_PORT": "5432", "DB_HOST": "localhost", "SMTP_PORT": "587",
+		"SMTP_HOST": "smtp.sendgrid.net", "SUPPORT": "1", "REDIS_PORT": "abc", "VITE_HMR": "24678",
+		"API_PORT": "4000", "API_HOST": "0.0.0.0", "REPORT": "9", "DB_PORTS": "9"}
+
+	got := Owned(env, []string{"VITE_HMR"}, nil)
+	want := map[string]int{"PORT": 3000, "DB_PORT": 5432, "VITE_HMR": 24678, "API_PORT": 4000}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Owned(extra VITE_HMR) = %v, want %v", got, want)
+	}
+
+	skipped := Owned(env, nil, []string{"PORT"})
+	if _, ok := skipped["PORT"]; ok {
+		t.Errorf("skip_keys PORT still owned: %v", skipped)
+	}
+	if _, ok := skipped["VITE_HMR"]; ok {
+		t.Errorf("VITE_HMR owned without extra_keys: %v", skipped)
+	}
+}
+
+func TestShift(t *testing.T) {
+	if got, err := Shift(3000, 1); err != nil || got != 3100 {
+		t.Errorf("Shift(3000,1) = %d, %v; want 3100", got, err)
+	}
+	if got, err := Shift(5432, 2); err != nil || got != 5632 {
+		t.Errorf("Shift(5432,2) = %d, %v; want 5632", got, err)
+	}
+	if _, err := Shift(65500, 1); err == nil {
+		t.Error("Shift(65500,1) want error, got nil")
+	} else if !strings.Contains(err.Error(), "port 65500 + slot 1 exceeds 65535") {
+		t.Errorf("Shift(65500,1) error = %q", err)
+	}
+}
+
+func TestShiftURLs(t *testing.T) {
+	b := map[int]bool{5432: true, 4000: true}
+	cases := []struct {
+		in   string
+		slot int
+		want string
+	}{
+		{"postgres://u:p@localhost:5432/db", 1, "postgres://u:p@localhost:5532/db"},
+		{"http://127.0.0.1:4000/api", 2, "http://127.0.0.1:4200/api"},
+		{"redis://localhost:6379", 1, "redis://localhost:6379"},
+		{"https://example.com:5432", 1, "https://example.com:5432"},
+		{"a=localhost:5432,b=0.0.0.0:4000", 1, "a=localhost:5532,b=0.0.0.0:4100"},
+		{"notlocalhost:5432", 1, "notlocalhost:5432"},
+		{"my-localhost:5432 x.localhost:5432", 1, "my-localhost:5432 x.localhost:5432"},
+	}
+	for _, c := range cases {
+		got, err := ShiftURLs(c.in, b, c.slot)
+		if err != nil {
+			t.Errorf("ShiftURLs(%q) error: %v", c.in, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("ShiftURLs(%q, slot %d) = %q, want %q", c.in, c.slot, got, c.want)
+		}
+	}
+}
