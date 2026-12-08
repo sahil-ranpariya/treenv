@@ -17,7 +17,7 @@ import (
 )
 
 // composeProjects names one Compose project per folder holding a tracked compose file.
-func composeProjects(tracked []string, common, slug string) []slots.Project {
+func composeProjects(tracked []string, common, target, slug string) []slots.Project {
 	var out []slots.Project
 	seen := map[string]bool{}
 	for _, rel := range tracked {
@@ -30,7 +30,7 @@ func composeProjects(tracked []string, common, slug string) []slots.Project {
 		if dir == "." {
 			folder = ""
 		}
-		out = append(out, slots.Project{Name: names.ProjectName(git.RepoName(common), slug, folder, common), Dir: dir})
+		out = append(out, slots.Project{Name: names.ProjectName(git.RepoName(common), slug, folder, target), Dir: dir})
 	}
 	return out
 }

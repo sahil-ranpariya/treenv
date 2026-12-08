@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/sahil-ranpariya/treenv/internal/compose"
-	"github.com/sahil-ranpariya/treenv/internal/git"
 	"github.com/sahil-ranpariya/treenv/internal/names"
 	"github.com/sahil-ranpariya/treenv/internal/slots"
 	"github.com/sahil-ranpariya/treenv/internal/testutil"
@@ -115,8 +114,7 @@ func TestUpNoDockerSkipsCompose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	common, _ := git.CommonDir(wt)
-	want := []slots.Project{{Name: names.ProjectName("repo", "feat", "apps/api", common), Dir: "apps/api"}, {Name: names.ProjectName("repo", "feat", "", common), Dir: "."}}
+	want := []slots.Project{{Name: names.ProjectName("repo", "feat", "apps/api", wt), Dir: "apps/api"}, {Name: names.ProjectName("repo", "feat", "", wt), Dir: "."}}
 	if _, e := r.Find(wt); e == nil || !reflect.DeepEqual(e.Projects, want) {
 		t.Errorf("entry: %+v", e)
 	}
@@ -140,8 +138,7 @@ func TestUpCopiesEnvBeforeComposeConfig(t *testing.T) {
 	testutil.Write(t, wt, "compose.yaml", "services: {}\n")
 	testutil.Commit(t, wt, "compose")
 	mustUp(t, wt, t.TempDir())
-	common, _ := git.CommonDir(wt)
-	wantEnv(t, wt, ".env", map[string]string{"PORT": "3100", "COMPOSE_PROJECT_NAME": names.ProjectName("repo", "feat", "", common)})
+	wantEnv(t, wt, ".env", map[string]string{"PORT": "3100", "COMPOSE_PROJECT_NAME": names.ProjectName("repo", "feat", "", wt)})
 }
 
 // fakeDocker puts a sh `docker` on PATH that logs each call's arguments, one per line, then runs body.
@@ -195,9 +192,8 @@ func TestUpComposeDocker(t *testing.T) {
 
 	mustUp(t, wt, sd)
 	sep := compose.PathSeparator()
-	common, _ := git.CommonDir(wt)
 	wantEnv(t, wt, ".env", map[string]string{
-		"COMPOSE_PROJECT_NAME": names.ProjectName("repo", "feat", "", common),
+		"COMPOSE_PROJECT_NAME": names.ProjectName("repo", "feat", "", wt),
 		"COMPOSE_FILE":         "compose.yaml" + sep + "compose.override.yaml" + sep + compose.OverrideFile,
 	})
 	override := readFile(t, wt, compose.OverrideFile)
@@ -259,8 +255,7 @@ func TestUpKeepsProjectNamesAcrossBranchRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	common, _ := git.CommonDir(wt)
-	want := []slots.Project{{Name: names.ProjectName("repo", "wt", "apps/api", common), Dir: "apps/api"}, {Name: name, Dir: "."}}
+	want := []slots.Project{{Name: names.ProjectName("repo", "wt", "apps/api", wt), Dir: "apps/api"}, {Name: name, Dir: "."}}
 	if _, e := r.Find(wt); e == nil || !reflect.DeepEqual(e.Projects, want) {
 		t.Errorf("entry projects %+v, want %+v", e, want)
 	}
@@ -290,5 +285,15 @@ func TestUpOverrideTargetFromWorktreeEnv(t *testing.T) {
 	calls := readFile(t, filepath.Dir(log), filepath.Base(log))
 	if strings.Contains(calls, compose.OverrideFile) || !strings.Contains(calls, "--env-file "+wt+"/.env ") {
 		t.Errorf("docker calls:\n%s", calls)
+	}
+}
+
+func TestComposeProjectsUniquePerWorktree(t *testing.T) {
+	// Same clone: worktree "feat" with apps/compose.yaml vs worktree "feat-apps" with a root compose.yaml.
+	common := "/r/.git"
+	a := composeProjects([]string{"apps/compose.yaml"}, common, "/r.treenv/feat", "feat")
+	b := composeProjects([]string{"compose.yaml"}, common, "/r.treenv/feat-apps", "feat-apps")
+	if a[0].Name == b[0].Name {
+		t.Errorf("two worktrees share project %q; rm on one would delete the other's volumes", a[0].Name)
 	}
 }

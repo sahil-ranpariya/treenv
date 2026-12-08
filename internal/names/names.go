@@ -21,13 +21,15 @@ func BranchSlug(branch string) string {
 }
 
 // ProjectName builds a Compose project name from the repo, worktree slug, optional folder and
-// the first 6 hex chars of sha256(commonDir), so two clones with the same names don't collide.
-func ProjectName(repo, worktreeSlug, folder, commonDir string) string {
+// the first 6 hex chars of sha256(worktree path, folder). The readable part is lossy ("feat" +
+// "apps" reads like "feat-apps"), so the hash over the raw worktree path and folder is what keeps
+// every worktree's projects distinct: rm deletes volumes by project name.
+func ProjectName(repo, worktreeSlug, folder, worktree string) string {
 	parts := []string{repo, worktreeSlug}
 	if folder != "" {
 		parts = append(parts, strings.ReplaceAll(folder, "/", "-"))
 	}
-	sum := sha256.Sum256([]byte(commonDir))
+	sum := sha256.Sum256([]byte(worktree + "\x00" + folder))
 	parts = append(parts, hex.EncodeToString(sum[:3]))
 	s := strings.ToLower(strings.Join(parts, "-"))
 	s = dashes.ReplaceAllString(nonProject.ReplaceAllString(s, "-"), "-")

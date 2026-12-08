@@ -73,7 +73,7 @@ func runUp(env Env, arg string) error {
 		return err
 	}
 
-	projects := composeProjects(tracked, common, worktreeSlug(wt))
+	projects := composeProjects(tracked, common, target, worktreeSlug(wt))
 	available := sync.OnceValue(compose.Available) // Docker is looked up only when there is Compose work
 	published, composeBases, err := composePorts(env, src.Path, target, projects, available)
 	if err != nil {

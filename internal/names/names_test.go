@@ -12,17 +12,25 @@ func TestBranchSlug(t *testing.T) {
 }
 
 func TestProjectName(t *testing.T) {
-	// sha256("/x/.git") starts e67df5; sha256("/y/.git") starts 8215bf.
-	cases := []struct{ repo, slug, folder, common, want string }{
-		{"MyApp", "feature-login", "", "/x/.git", "myapp-feature-login-e67df5"},
-		{"myapp", "feat", "apps/api", "/x/.git", "myapp-feat-apps-api-e67df5"},
-		{"my.app", "Feat_X", "", "/x/.git", "my-app-feat_x-e67df5"},
-		{"_x", "y", "", "/x/.git", "x-y-e67df5"},
-		{"MyApp", "feature-login", "", "/y/.git", "myapp-feature-login-8215bf"}, // same names, other clone
+	// Suffix = first 6 hex of sha256(worktree + "\x00" + folder); pinned because names are stored.
+	cases := []struct{ repo, slug, folder, worktree, want string }{
+		{"MyApp", "feature-login", "", "/x/feature-login", "myapp-feature-login-1f04aa"},
+		{"myapp", "feat", "apps/api", "/x/feat", "myapp-feat-apps-api-6623eb"},
+		{"my.app", "Feat_X", "", "/x/Feat_X", "my-app-feat_x-e0635f"},
+		{"_x", "y", "", "/x/y", "x-y-48914a"},
+		{"MyApp", "feature-login", "", "/y/feature-login", "myapp-feature-login-ec275f"}, // same names, other clone
 	}
 	for _, c := range cases {
-		if got := ProjectName(c.repo, c.slug, c.folder, c.common); got != c.want {
+		if got := ProjectName(c.repo, c.slug, c.folder, c.worktree); got != c.want {
 			t.Errorf("%v: got %q", c, got)
 		}
+	}
+}
+
+func TestProjectNameFoldersDiffer(t *testing.T) {
+	// "apps/web" and "apps-web" read the same once sanitized; the hash must still tell them apart.
+	w := "/r.treenv/feat"
+	if a, b := ProjectName("repo", "feat", "apps/web", w), ProjectName("repo", "feat", "apps-web", w); a == b {
+		t.Errorf("folders collide: %q", a)
 	}
 }
