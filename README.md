@@ -50,6 +50,8 @@ treenv doesn't replace your worktree manager. It is the setup step any of them c
 
 The hook prints the new worktree's path as its last line of stdout, which is what Claude Code reads. Command hooks time out after 600 seconds by default, enough for most installs; raise `timeout` on the hook if yours is slower.
 
+If Claude Code removes a worktree itself (there is no `WorktreeRemove` hook), the next `treenv up` in any worktree frees its ports and stops its containers. Use `treenv rm <branch>` to also delete its volumes.
+
 **Cursor** (`.cursor/worktrees.json`)
 
 ```json

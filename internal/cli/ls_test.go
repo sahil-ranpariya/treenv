@@ -3,9 +3,11 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/sahil-ranpariya/treenv/internal/slots"
 	"github.com/sahil-ranpariya/treenv/internal/testutil"
 )
 
@@ -14,6 +16,13 @@ func TestLs(t *testing.T) {
 	sd := t.TempDir()
 	mustUp(t, wt, sd)
 	mustUp(t, wt2, sd)
+	if err := slots.Update(sd, func(r *slots.Registry) error {
+		_, e := r.Find(wt)
+		e.Projects = []slots.Project{{Name: "wt-proj", Dir: "."}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	code, out, errs := runCmd(t, src, sd, "ls")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errs)
@@ -22,11 +31,23 @@ func TestLs(t *testing.T) {
 	if len(lines) != 3 {
 		t.Fatalf("want 3 lines, got %d:\n%s", len(lines), out)
 	}
-	for i, want := range [][]string{{"main", "source"}, {"feat", "slot 1", "3100"}, {"feat2", "slot 2", "3200"}} {
+	for i, want := range [][]string{{"main", "source"}, {"feat", "slot 1", "3100", "wt-proj"}, {"feat2", "slot 2", "3200"}} {
 		for _, w := range want {
 			if !strings.Contains(lines[i], w) {
 				t.Errorf("line %d %q lacks %q", i, lines[i], w)
 			}
+		}
+	}
+}
+
+// Every row has the same five cells, so columns line up; empty cells show "-".
+func TestLsRowsHaveAllCells(t *testing.T) {
+	src, wt, _ := setupRepo(t)
+	testutil.Git(t, wt, "checkout", "--detach")
+	_, out, _ := runCmd(t, src, t.TempDir(), "ls")
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		if cells := regexp.MustCompile(`  +`).Split(l, -1); len(cells) != 5 {
+			t.Errorf("want 5 cells, got %d in %q", len(cells), l)
 		}
 	}
 }
@@ -38,7 +59,7 @@ func TestLsUnregisteredAndDetached(t *testing.T) {
 	var found bool
 	for _, l := range strings.Split(out, "\n") {
 		f := strings.Fields(l)
-		if strings.Contains(l, "(detached)") && len(f) == 3 && f[2] == "-" {
+		if strings.Contains(l, "(detached)") && len(f) == 5 && f[2] == "-" && f[3] == "-" && f[4] == "-" {
 			found = true
 		}
 	}

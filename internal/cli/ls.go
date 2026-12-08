@@ -38,17 +38,23 @@ func ls(env Env, args []string) int {
 		if w.Detached || branch == "" {
 			branch = "(detached)"
 		}
-		role, ports := "-", ""
+		role, ports, projects := "-", "-", "-"
 		if s, e := reg.Find(w.Path); e != nil {
-			role, ports = fmt.Sprintf("slot %d", s), strings.Join(e.Ports, ", ")
+			role = fmt.Sprintf("slot %d", s)
+			if len(e.Ports) > 0 {
+				ports = strings.Join(e.Ports, ", ")
+			}
+			if len(e.Projects) > 0 {
+				names := make([]string, len(e.Projects))
+				for i, p := range e.Projects {
+					names[i] = p.Name
+				}
+				projects = strings.Join(names, ", ")
+			}
 		} else if w.Path == srcPath {
 			role = "source"
 		}
-		if ports == "" {
-			fmt.Fprintf(tw, "%s\t%s\t%s\n", w.Path, branch, role)
-		} else {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", w.Path, branch, role, ports)
-		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", w.Path, branch, role, ports, projects)
 	}
 	if err := tw.Flush(); err != nil {
 		fmt.Fprintf(env.Stderr, "treenv: %v\n", err)
