@@ -1,5 +1,8 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main] # PR branches are covered by pull_request; avoids running every job twice
+  pull_request:
 jobs:
   test:
     strategy:
