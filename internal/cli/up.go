@@ -76,12 +76,15 @@ func runUp(env Env, arg string) error {
 	}
 
 	var slot int
+	var fresh bool // first up for this worktree
 	var stale map[int]*slots.Entry
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
 		stale = r.Stale(func(p string) bool { _, err := os.Stat(p); return err == nil })
 		for s := range stale {
 			r.Release(s)
 		}
+		_, e := r.Find(target)
+		fresh = e == nil
 		var err error
 		if slot, err = r.Allocate(target, common); err == nil {
 			r.Slots[slot].Projects = projects
@@ -123,7 +126,9 @@ func runUp(env Env, arg string) error {
 	if err != nil {
 		return err
 	}
-	warnBusyPorts(env, append(shifted, composeShifted...))
+	if fresh { // on a re-run the worktree's own services legitimately hold its ports
+		warnBusyPorts(env, append(shifted, composeShifted...))
+	}
 	fmt.Fprintf(env.Stdout, "slot %d (+%d)\n", slot, slot*ports.Step)
 	for _, d := range display {
 		fmt.Fprintln(env.Stdout, d)

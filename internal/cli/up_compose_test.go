@@ -23,9 +23,33 @@ func TestUpWarnsPortInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	code, _, errs := runCmd(t, wt, t.TempDir(), "up")
+	sd := t.TempDir()
+	code, _, errs := runCmd(t, wt, sd, "up")
 	if code != 0 || !strings.Contains(errs, "treenv: warning: port 3100 is already in use\n") {
-		t.Fatalf("exit %d: %s", code, errs)
+		t.Fatalf("first up: exit %d: %s", code, errs)
+	}
+	// A re-run keeps the slot, and the worktree's own services may hold its ports.
+	code, _, errs = runCmd(t, wt, sd, "up")
+	if code != 0 || strings.Contains(errs, "already in use") {
+		t.Fatalf("second up: exit %d: %s", code, errs)
+	}
+}
+
+func TestComposeFileList(t *testing.T) {
+	sep := compose.PathSeparator()
+	want := []string{"compose.yaml", "compose.dev.yaml"}
+	for _, v := range []string{
+		"compose.yaml" + sep + "compose.dev.yaml",
+		"compose.yaml" + sep + sep + "compose.dev.yaml" + sep + compose.OverrideFile,
+	} {
+		if got := composeFileList(v, t.TempDir()); !reflect.DeepEqual(got, want) {
+			t.Errorf("composeFileList(%q) = %v, want %v", v, got, want)
+		}
+	}
+	dir := t.TempDir()
+	testutil.Write(t, dir, "compose.yml", "")
+	if got := composeFileList("", dir); !reflect.DeepEqual(got, []string{"compose.yml"}) {
+		t.Errorf("unset COMPOSE_FILE: got %v", got)
 	}
 }
 

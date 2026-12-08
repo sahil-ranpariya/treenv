@@ -54,7 +54,11 @@ func composePorts(env Env, src, target string, projects []slots.Project, availab
 		if _, err := os.Stat(envFile); err != nil {
 			envFile = ""
 		}
-		ps, err := compose.Published(dir, compose.Files(dir), envFile)
+		srcFiles, err := sourceComposeFile(src, p.Dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		ps, err := compose.Published(dir, composeFileList(srcFiles, dir), envFile)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", p.Dir, err)
 		}
@@ -62,6 +66,28 @@ func composePorts(env Env, src, target string, projects []slots.Project, availab
 		bases = append(bases, compose.BasePorts(ps)...)
 	}
 	return published, bases, nil
+}
+
+// sourceComposeFile returns the COMPOSE_FILE set by the source folder's .env, or "".
+func sourceComposeFile(src, dir string) (string, error) {
+	data, err := readOptional(filepath.Join(src, filepath.FromSlash(dir), ".env"))
+	v, _ := envfile.Parse(data).Get("COMPOSE_FILE")
+	return v, err
+}
+
+// composeFileList returns the files Compose loads in dir: the source's COMPOSE_FILE entries
+// (minus empty ones and treenv's override), else the folder's default files.
+func composeFileList(composeFile, dir string) []string {
+	var files []string
+	for _, f := range strings.Split(composeFile, compose.PathSeparator()) {
+		if f != "" && f != compose.OverrideFile {
+			files = append(files, f)
+		}
+	}
+	if len(files) == 0 {
+		return compose.Files(dir)
+	}
+	return files
 }
 
 // downStale stops the Compose projects of freed stale slots, keeping volumes. Failures are warnings.
@@ -101,11 +127,10 @@ func isolateCompose(env Env, src, target string, projects []slots.Project, publi
 			return nil, nil, err
 		}
 
-		srcEnv, err := readOptional(filepath.Join(src, filepath.FromSlash(envRel)))
+		files, err := sourceComposeFile(src, p.Dir)
 		if err != nil {
 			return nil, nil, err
 		}
-		files, _ := envfile.Parse(srcEnv).Get("COMPOSE_FILE")
 		if files == "" {
 			files = strings.Join(compose.Files(filepath.Join(target, filepath.FromSlash(p.Dir))), sep)
 		}
