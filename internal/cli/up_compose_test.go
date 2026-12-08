@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -117,6 +118,27 @@ func TestUpNoDockerSkipsCompose(t *testing.T) {
 	}
 }
 
+// A service with `env_file: .env` makes `compose config` fail until the gitignored .env is copied (R12).
+func TestUpCopiesEnvBeforeComposeConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in\n" +
+		"\"compose version --short\") echo 2.29.0;;\n" +
+		"*\" config \"*) [ -f \"$3/.env\" ] || { echo \"env file $3/.env not found\" >&2; exit 1; }; echo '{\"services\":{}}';;\n" +
+		"esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, wt, _ := setupRepo(t)
+	testutil.Write(t, wt, "compose.yaml", "services: {}\n")
+	testutil.Commit(t, wt, "compose")
+	mustUp(t, wt, t.TempDir())
+	wantEnv(t, wt, ".env", map[string]string{"PORT": "3100", "COMPOSE_PROJECT_NAME": "repo-feat"})
+}
+
 func dockerCompose(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("docker", append([]string{"compose"}, args...)...)
@@ -131,8 +153,8 @@ func dockerCompose(t *testing.T, dir string, args ...string) string {
 }
 
 func TestUpComposeDocker(t *testing.T) {
-	if !compose.Available() {
-		t.Skip("docker compose not available")
+	if runtime.GOOS != "linux" || !compose.Available() {
+		t.Skip("needs docker compose with Linux containers")
 	}
 	src := testutil.Repo(t)
 	testutil.Write(t, src, ".gitignore", "/.env\n")

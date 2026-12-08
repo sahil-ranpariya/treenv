@@ -68,6 +68,11 @@ func runUp(env Env, arg string) error {
 		return err
 	}
 
+	// Copy first: `compose config` fails on a service env_file that is still missing here.
+	if err := copyEnvFiles(src.Path, target); err != nil {
+		return err
+	}
+
 	projects := composeProjects(tracked, git.RepoName(common), worktreeSlug(wt))
 	available := sync.OnceValue(compose.Available) // Docker is looked up only when there is Compose work
 	published, composeBases, err := composePorts(env, src.Path, target, projects, available)
@@ -96,9 +101,6 @@ func runUp(env Env, arg string) error {
 	}
 	downStale(env, stale, available)
 
-	if err := copyEnvFiles(src.Path, target); err != nil {
-		return err
-	}
 	writes, shifted, display, warnings, err := envPlan(src.Path, target, cfg, composeBases, slot)
 	if err != nil {
 		return err

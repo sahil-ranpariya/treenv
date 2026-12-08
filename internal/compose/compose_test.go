@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -122,9 +123,39 @@ func TestPathSeparator(t *testing.T) {
 	}
 }
 
+func TestWithoutVars(t *testing.T) {
+	environ := []string{"PATH=/bin", "WEB_PORT=18180", "=C:=C:\\", "DB=x=y", "WEB_PORT_X=1"}
+	got := withoutVars(environ, map[string]string{"WEB_PORT": "18080", "DB": ""})
+	if want := []string{"PATH=/bin", "=C:=C:\\", "WEB_PORT_X=1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v want %v", got, want)
+	}
+}
+
+// A shell WEB_PORT (e.g. exported by direnv in the worktree) must not reach `compose config` (R13).
+func TestPublishedDropsEnvFileVarsFromShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho \"{\\\"services\\\":{\\\"web\\\":{\\\"ports\\\":[{\\\"target\\\":8080,\\\"published\\\":\\\"${WEB_PORT:-18080}\\\"}]}}}\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("WEB_PORT", "18180")
+	envFile := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(envFile, []byte("WEB_PORT=18080\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ports, err := Published(t.TempDir(), nil, envFile)
+	if err != nil || len(ports) != 1 || ports[0].Published != "18080" {
+		t.Errorf("got %+v %v", ports, err)
+	}
+}
+
 func TestPublishedDocker(t *testing.T) {
-	if !Available() {
-		t.Skip("docker compose not available")
+	if runtime.GOOS != "linux" || !Available() {
+		t.Skip("needs docker compose with Linux containers")
 	}
 	dir := t.TempDir()
 	y := "services:\n  db:\n    image: postgres:16\n    ports:\n      - \"5432:5432\"\n"

@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/sahil-ranpariya/treenv/internal/envfile"
 )
 
 // OverrideFile is the generated Compose override written next to the project.
@@ -142,10 +144,26 @@ func Published(dir string, files []string, envFile string) ([]Port, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("docker", ConfigArgs(dir, files, envFile)...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// Shell variables beat --env-file in Compose; a shifted one exported by direnv would shift twice.
+	if data, err := os.ReadFile(envFile); err == nil { // envFile "" fails to read
+		cmd.Env = withoutVars(os.Environ(), envfile.Parse(data).Map())
+	}
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("docker compose config: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return ParsePorts(stdout.Bytes())
+}
+
+// withoutVars returns the KEY=VALUE entries of environ whose name is not a key of drop.
+func withoutVars(environ []string, drop map[string]string) []string {
+	out := []string{} // never nil: a nil cmd.Env inherits everything
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if _, ok := drop[name]; !ok {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // parseRange splits "8000" or "8000-8001" into its ends.
