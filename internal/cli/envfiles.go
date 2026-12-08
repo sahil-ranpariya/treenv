@@ -98,16 +98,16 @@ func excludeIfVisible(target, rel string) error {
 
 // envPlan computes the env file contents for slot. writes maps slash-form paths (relative to
 // target) to new bytes and holds only files whose bytes change. shifted and display list the
-// shifted ports, display as "<file> KEY=<port>" sorted by file and key.
+// shifted ports, display as "<file> KEY=<port>" sorted by file and key; warnings are for the caller to print.
 // Base values always come from src; tracked files get their overrides in a ".local" sibling.
-func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) (writes map[string][]byte, shifted []int, display []string, err error) {
+func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) (writes map[string][]byte, shifted []int, display, warnings []string, err error) {
 	tracked, err := envCandidates(target)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	ignored, err := envCandidates(target, ignoredArgs...)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	type source struct {
 		rel, write string
@@ -119,20 +119,34 @@ func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) 
 		bases[b] = true
 	}
 	var srcs []source
+	symlinks := map[string]bool{}
 	// Tracked first, so an ignored .env.X.local's own values win over .env.X's in the shared .local file.
 	for i, rel := range append(tracked, ignored...) {
 		data, err := readOptional(filepath.Join(src, filepath.FromSlash(rel)))
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 		if data == nil {
 			continue
 		}
-		vals := envfile.Parse(data).Map()
-		s := source{rel: rel, write: rel, vals: vals, owned: ports.Owned(vals, cfg.Ports.ExtraKeys, cfg.Ports.SkipKeys)}
+		write := rel
 		if i < len(tracked) {
-			s.write = rel + ".local"
+			if strings.HasSuffix(rel, ".local") {
+				warnings = append(warnings, rel+" is committed and already a .local file; skipping its overrides")
+				continue
+			}
+			write = rel + ".local"
 		}
+		// Never read or write through a symlink: it may point into the source worktree.
+		if fi, err := os.Lstat(filepath.Join(target, filepath.FromSlash(write))); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			if !symlinks[write] {
+				symlinks[write] = true
+				warnings = append(warnings, write+" is a symlink; leaving it alone")
+			}
+			continue
+		}
+		vals := envfile.Parse(data).Map()
+		s := source{rel: rel, write: write, vals: vals, owned: ports.Owned(vals, cfg.Ports.ExtraKeys, cfg.Ports.SkipKeys)}
 		for _, p := range s.owned {
 			bases[p] = true
 		}
@@ -149,7 +163,7 @@ func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) 
 		if f == nil {
 			data, err := readOptional(filepath.Join(target, filepath.FromSlash(s.write)))
 			if err != nil {
-				return nil, nil, nil, err
+				return nil, nil, nil, nil, err
 			}
 			f, orig[s.write] = envfile.Parse(data), data
 			files[s.write] = f
@@ -158,16 +172,17 @@ func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) 
 			if base, ok := s.owned[k]; ok {
 				p, err := ports.Shift(base, slot)
 				if err != nil {
-					return nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
+					return nil, nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
 				}
 				f.Set(k, strconv.Itoa(p))
 				byKey[s.write+" "+k] = p
 			} else if !skip[k] {
 				v, err := ports.ShiftURLs(s.vals[k], bases, slot)
 				if err != nil {
-					return nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
+					return nil, nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
 				}
-				if v != s.vals[k] {
+				// Replace only a value treenv would have set itself; anything else is a user edit.
+				if cur, ok := f.Get(k); v != s.vals[k] && (!ok || cur == s.vals[k]) {
 					f.Set(k, v)
 				}
 			}
@@ -178,16 +193,21 @@ func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) 
 	for w, f := range files {
 		if b := f.Bytes(); !bytes.Equal(b, orig[w]) {
 			if git.IsTracked(target, w) {
-				return nil, nil, nil, fmt.Errorf("refusing to write %s: it is tracked", w)
+				return nil, nil, nil, nil, fmt.Errorf("refusing to write %s: it is tracked", w)
 			}
 			writes[w] = b
+		}
+	}
+	for _, s := range srcs {
+		if _, ok := writes[s.write]; ok && s.write != s.rel {
+			warnings = append(warnings, fmt.Sprintf("%s is committed; overrides written to %s (apps that load only %s with plain dotenv won't see them)", s.rel, s.write, path.Base(s.rel)))
 		}
 	}
 	for _, k := range sortedKeys(byKey) {
 		shifted = append(shifted, byKey[k])
 		display = append(display, k+"="+strconv.Itoa(byKey[k]))
 	}
-	return writes, shifted, display, nil
+	return writes, shifted, display, warnings, nil
 }
 
 func sortedKeys[V any](m map[string]V) []string {

@@ -5,9 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/sahil-ranpariya/treenv/internal/config"
 	"github.com/sahil-ranpariya/treenv/internal/git"
@@ -77,7 +75,7 @@ func runUp(env Env, arg string) error {
 	if err := copyEnvFiles(src.Path, target); err != nil {
 		return err
 	}
-	writes, _, display, err := envPlan(src.Path, target, cfg, nil, slot)
+	writes, _, display, warnings, err := envPlan(src.Path, target, cfg, nil, slot)
 	if err != nil {
 		return err
 	}
@@ -91,9 +89,9 @@ func runUp(env Env, arg string) error {
 		if err := os.WriteFile(p, writes[rel], 0o644); err != nil {
 			return err
 		}
-		if base := strings.TrimSuffix(rel, ".local"); base != rel && git.IsTracked(target, base) {
-			warnf(env, "%s is committed; overrides written to %s (apps that load only %s with plain dotenv won't see them)", base, rel, path.Base(base))
-		}
+	}
+	for _, w := range warnings {
+		warnf(env, "%s", w)
 	}
 
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {

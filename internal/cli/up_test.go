@@ -268,16 +268,52 @@ func TestUpUserEditsSurvive(t *testing.T) {
 	_, wt, _ := setupRepo(t)
 	sd := t.TempDir()
 	mustUp(t, wt, sd)
-	f, err := os.OpenFile(filepath.Join(wt, ".env"), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString("FOO=bar\n"); err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
+	// A user-edited URL in a key treenv doesn't own must survive too (ruling R7).
+	const remote = "postgres://u:p@db.remote.example.com:6543/feat"
+	f := envfile.Parse([]byte(readFile(t, wt, ".env")))
+	f.Set("DATABASE_URL", remote)
+	testutil.Write(t, wt, ".env", string(f.Bytes())+"FOO=bar\n")
 	mustUp(t, wt, sd)
-	wantEnv(t, wt, ".env", map[string]string{"FOO": "bar", "PORT": "3100"})
+	wantEnv(t, wt, ".env", map[string]string{"FOO": "bar", "PORT": "3100", "DATABASE_URL": remote})
+}
+
+func TestUpLeavesSymlinkedEnvAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	src, wt, _ := setupRepo(t)
+	before := readFile(t, src, ".env")
+	if err := os.Symlink(filepath.Join(src, ".env"), filepath.Join(wt, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runCmd(t, wt, t.TempDir(), "up")
+	if code != 0 || !strings.Contains(errs, "treenv: warning: .env is a symlink; leaving it alone") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if readFile(t, src, ".env") != before {
+		t.Error("source .env was written through the symlink")
+	}
+	wantEnv(t, wt, "apps/web/.env", map[string]string{"PORT": "4100"})
+	if !strings.Contains(readFile(t, wt, ".env.development.local"), "VITE_PORT=5273") {
+		t.Error(readFile(t, wt, ".env.development.local"))
+	}
+}
+
+func TestUpSkipsCommittedLocal(t *testing.T) {
+	src, wt, _ := setupRepo(t)
+	testutil.Write(t, src, ".env.local", "PORT=3000\n")
+	testutil.Commit(t, src, "committed local")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	code, _, errs := runCmd(t, wt, t.TempDir(), "up")
+	if code != 0 || !strings.Contains(errs, "treenv: warning: .env.local is committed and already a .local file; skipping its overrides") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if _, err := os.Lstat(filepath.Join(wt, ".env.local.local")); !os.IsNotExist(err) {
+		t.Errorf(".env.local.local exists: %v", err)
+	}
+	if readFile(t, wt, ".env.local") != "PORT=3000\n" {
+		t.Error(".env.local changed")
+	}
 }
 
 func TestUpSkipKeys(t *testing.T) {
