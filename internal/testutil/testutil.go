@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -57,4 +58,20 @@ func Commit(t *testing.T, dir, msg string) {
 	t.Helper()
 	Git(t, dir, "add", "-A")
 	Git(t, dir, "-c", "user.name=treenv", "-c", "user.email=treenv@example.com", "commit", "-m", msg)
+}
+
+// FakeTool creates an executable named name that creates the file marker in
+// its working folder, and prepends its folder to PATH for the test.
+func FakeTool(t *testing.T, name, marker string) string {
+	t.Helper()
+	dir := t.TempDir()
+	file, body, mode := name, "#!/bin/sh\n: > '"+marker+"'\n", os.FileMode(0o755)
+	if runtime.GOOS == "windows" {
+		file, body, mode = name+".cmd", "@echo off\r\ntype nul > \""+marker+"\"\r\n", 0o644
+	}
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(body), mode); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
 }
