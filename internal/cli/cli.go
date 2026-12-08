@@ -32,7 +32,9 @@ func Run(env Env, args []string) int {
 		return 0
 	case "up":
 		return up(env, args[1:])
-	case "new", "down", "rm", "ls", "init":
+	case "new":
+		return newCmd(env, args[1:])
+	case "down", "rm", "ls", "init":
 		fmt.Fprintf(env.Stderr, "treenv: %s: not implemented\n", args[0])
 		return 1
 	}
