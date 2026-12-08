@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 
 	"github.com/sahil-ranpariya/treenv/internal/cli"
 )
@@ -11,8 +12,20 @@ import (
 // version is set by goreleaser via -X main.version.
 var version = "dev"
 
+// buildVersion returns the goreleaser-stamped version, else the module version `go install …@v`
+// recorded in the binary, else "dev".
+func buildVersion(stamped string, read func() (*debug.BuildInfo, bool)) string {
+	if stamped != "dev" {
+		return stamped
+	}
+	if info, ok := read(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return stamped
+}
+
 func main() {
-	cli.Version = version
+	cli.Version = buildVersion(version, debug.ReadBuildInfo)
 	dir, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "treenv:", err)
