@@ -32,6 +32,8 @@ type File struct {
 	eol   string
 }
 
+const bom = "\xef\xbb\xbf"
+
 // Parse never fails; unrecognised lines are kept verbatim.
 func Parse(data []byte) *File {
 	f := &File{eol: "\n"}
@@ -44,7 +46,14 @@ func Parse(data []byte) *File {
 		} else {
 			s = ""
 		}
-		l := parseLine(raw)
+		var l *line
+		if len(f.lines) == 0 && strings.HasPrefix(raw, bom) {
+			// A UTF-8 BOM would hide the first key; match without it but keep it in the bytes.
+			l = parseLine(raw[len(bom):])
+			l.raw, l.pre = bom+l.raw, bom+l.pre
+		} else {
+			l = parseLine(raw)
+		}
 		if !seenEOL && l.eol != "" {
 			f.eol, seenEOL = l.eol, true
 		}

@@ -108,3 +108,17 @@ func TestEmptyValueWithComment(t *testing.T) {
 	f.Set("B", "2")
 	check(t, f.Bytes(), "A=1 # c\nB=2\t# d\n")
 }
+
+func TestBOMFirstLine(t *testing.T) {
+	const in = "\xef\xbb\xbfPORT=3000\nX=1\n"
+	f := Parse([]byte(in))
+	check(t, f.Bytes(), in)
+	if v, ok := f.Get("PORT"); !ok || v != "3000" {
+		t.Fatalf("Get(PORT) = %q, %v", v, ok)
+	}
+	f.Set("PORT", "3100")
+	check(t, f.Bytes(), "\xef\xbb\xbfPORT=3100\nX=1\n")
+	if g := Parse([]byte("X=1\n\xef\xbb\xbfPORT=3000\n")); g.Map()["PORT"] != "" {
+		t.Error("a BOM is only stripped on the first line")
+	}
+}
