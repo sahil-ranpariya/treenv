@@ -62,7 +62,7 @@ AI coding tools (Claude Code, Cursor, Codex) and worktree managers (worktrunk, g
 | How values reach the app | Written into the worktree's env files. Existing keys are rewritten in place; missing keys go in a marked `# >>> treenv` … `# <<< treenv` block |
 | Ports | Numbered slots per machine; every owned port becomes its base + slot×100. A worktree keeps its slot until `rm` or until its folder is gone, so its ports never change while it exists |
 | Hard-coded Compose ports | Remapped automatically with a generated, hidden Compose override. `localhost` URLs in env files are moved to match |
-| Teardown | `down` stops Compose and keeps volumes and the slot. `rm` runs `compose down -v`, frees the slot and runs `git worktree remove`; it refuses dirty worktrees unless `--force` |
+| Teardown | `down` stops Compose and keeps volumes and the slot. `rm` stops Compose, runs `git worktree remove`, and only then deletes the volumes and frees the slot; it refuses dirty worktrees unless `--force` |
 | Dependencies | Each tracked lockfile, at any depth, gets one install in its folder. Config can override or disable this |
 | Hooks | Copy-paste snippets in the README; `treenv init` prints the ones for tools it detects |
 | Running dev servers | Warn which ports are still in use. Never kill |
@@ -128,7 +128,8 @@ How they're handled:
 - **`treenv down [path]`:** `docker compose -p <project> down` for each of the worktree's projects (only if Docker is present). Volumes and the slot are kept. Then it warns about ports still in use. Env files are left alone.
 - **`treenv rm <branch|path> [--force]`:**
   - **Refuses** if the target is the source worktree, or if `git status --porcelain` shows changes and `--force` isn't set.
-  - Then: `docker compose -p <project> down -v` for each project, free the slot, `git worktree remove [--force]`.
+  - Then, in this order: `docker compose -p <project> down` (without `-v`) in each project's folder, if Docker is present; `git worktree remove [--force]`; **only if git succeeded**, delete each project's volumes by label (`docker volume ls -q --filter label=com.docker.compose.project=<project>`, then `docker volume rm <ids...>`; failures are warnings) and free the slot.
+  - If git refuses (for example a locked worktree or one with initialized submodules), `rm` exits 1 with the containers stopped but the volumes and the slot kept.
   - The **branch is kept**. It **never** deletes files itself.
 - **`treenv ls`:** this repo's worktrees from `git worktree list`, with slot, ports and projects.
 - **`treenv init`:** prints hook snippets for tools it detects (`.claude/`, `.cursor/`, `.codex/`, worktrunk and gtr config files). It writes nothing.

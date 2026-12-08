@@ -285,21 +285,37 @@ func RenderOverride(ports []Port, slot int) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// Down runs `docker compose -p project down` (with -v when volumes). A non-empty
+// Down runs `docker compose -p project down`, keeping volumes. A non-empty
 // dir is passed as --project-directory and used as cwd so its .env is read.
-func Down(dir, project string, volumes bool) error {
+func Down(dir, project string) error {
 	args := []string{"compose", "-p", project}
 	if dir != "" {
 		args = append(args, "--project-directory", dir)
 	}
-	args = append(args, "down")
-	if volumes {
-		args = append(args, "-v")
-	}
-	cmd := exec.Command("docker", args...)
+	cmd := exec.Command("docker", append(args, "down")...)
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("docker compose down: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// RemoveProjectVolumes deletes the volumes Compose created for project, found by its label.
+// It needs no compose file, so it works after the project's folder is gone.
+func RemoveProjectVolumes(project string) error {
+	var stderr bytes.Buffer
+	ls := exec.Command("docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project="+project)
+	ls.Stderr = &stderr
+	out, err := ls.Output()
+	if err != nil {
+		return fmt.Errorf("docker volume ls: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		return nil
+	}
+	if out, err := exec.Command("docker", append([]string{"volume", "rm"}, ids...)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("docker volume rm: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

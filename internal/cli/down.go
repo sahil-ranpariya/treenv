@@ -44,18 +44,18 @@ func down(env Env, args []string) int {
 		fmt.Fprintln(env.Stdout, "nothing to stop")
 		return 0
 	}
-	composeDown(env, target, e, false)
+	composeDown(env, target, e)
 	warnEntryPorts(env, e)
 	return 0
 }
 
-// composeDown stops the entry's Compose projects when Docker is available. Failures are warnings.
-func composeDown(env Env, target string, e *slots.Entry, volumes bool) {
+// composeDown stops the entry's Compose projects, keeping volumes, when Docker is available. Failures are warnings.
+func composeDown(env Env, target string, e *slots.Entry) {
 	if len(e.Projects) == 0 || !compose.Available() {
 		return
 	}
 	for _, p := range e.Projects {
-		if err := compose.Down(filepath.Join(target, filepath.FromSlash(p.Dir)), p.Name, volumes); err != nil {
+		if err := compose.Down(filepath.Join(target, filepath.FromSlash(p.Dir)), p.Name); err != nil {
 			warnf(env, "%v", err)
 		}
 	}

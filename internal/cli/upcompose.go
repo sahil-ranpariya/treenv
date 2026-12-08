@@ -109,7 +109,7 @@ func downStale(env Env, stale map[int]*slots.Entry, available func() bool) {
 			if !available() {
 				return
 			}
-			if err := compose.Down("", p.Name, false); err != nil {
+			if err := compose.Down("", p.Name); err != nil {
 				warnf(env, "%v", err)
 			}
 		}

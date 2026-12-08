@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/sahil-ranpariya/treenv/internal/compose"
 	"github.com/sahil-ranpariya/treenv/internal/git"
 	"github.com/sahil-ranpariya/treenv/internal/slots"
 )
@@ -75,22 +76,28 @@ func runRm(env Env, arg string, force bool) error {
 	if err != nil {
 		return err
 	}
-	if _, e := reg.Find(target); e != nil {
-		composeDown(env, target, e, true)
+	_, e := reg.Find(target)
+	if e != nil {
+		composeDown(env, target, e) // volumes stay until git has removed the worktree
 		warnEntryPorts(env, e)
 	}
-	// The slot is released before the removal: if git fails the worktree may be half-removed,
-	// and a slot kept for a broken worktree would only leak until the next stale sweep.
-	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
+	// git may refuse (locked worktree, submodules): then the volumes and the slot are kept.
+	if err := git.RemoveWorktree(src.Path, target, force); err != nil {
+		return err
+	}
+	if e != nil && len(e.Projects) > 0 && compose.Available() {
+		for _, p := range e.Projects {
+			if err := compose.RemoveProjectVolumes(p.Name); err != nil {
+				warnf(env, "%v", err)
+			}
+		}
+	}
+	return slots.Update(env.StateDir, func(r *slots.Registry) error {
 		if s, e := r.Find(target); e != nil {
 			r.Release(s)
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	return git.RemoveWorktree(src.Path, target, force)
 }
 
 // isWorktreeRoot reports whether path is a directory that is itself a git worktree's top level.

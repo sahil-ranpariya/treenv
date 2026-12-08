@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -162,11 +163,95 @@ func TestDownRmVolumesDocker(t *testing.T) {
 	if !strings.Contains(volumes(t), vol) {
 		t.Errorf("down removed volume %s", vol)
 	}
+	// git refuses a locked worktree even with --force: the volume must survive that failed rm (R20).
+	testutil.Git(t, src, "worktree", "lock", wt)
+	if code, _, _ := runCmd(t, src, sd, "rm", "feat", "--force"); code != 1 || !strings.Contains(volumes(t), vol) {
+		t.Errorf("rm of a locked worktree: exit %d, volume kept: %v", code, strings.Contains(volumes(t), vol))
+	}
+	testutil.Git(t, src, "worktree", "unlock", wt)
 	if code, _, errs := runCmd(t, src, sd, "rm", "feat", "--force"); code != 0 {
 		t.Fatalf("rm: exit %d: %s", code, errs)
 	}
 	if strings.Contains(volumes(t), vol) {
 		t.Errorf("rm left volume %s", vol)
+	}
+}
+
+// rmFixture gives wt a Compose project via a fake docker that logs its calls; volume ls lists two
+// volumes and records whether wt still exists at that point. It returns the log path, cleared.
+func rmFixture(t *testing.T) (src, wt, sd, log string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	src, wt, _ = setupRepo(t)
+	log = fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;;
+*" config "*) echo '{"services":{}}';;
+"volume ls"*) [ -d '`+wt+`' ] && echo "worktree present" >> "$0.log" || echo "worktree gone" >> "$0.log"; printf 'v1\nv2\n';;
+esac`)
+	testutil.Write(t, src, "compose.yaml", "services: {}\n")
+	testutil.Commit(t, src, "compose")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	sd = t.TempDir()
+	mustUp(t, wt, sd)
+	if err := os.WriteFile(log, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return src, wt, sd, log
+}
+
+// dockerCalls returns the logged calls other than the version probe, plus the "$0.log" notes.
+func dockerCalls(t *testing.T, log string) []string {
+	t.Helper()
+	var out []string
+	for _, f := range []string{log, filepath.Join(filepath.Dir(log), "docker.log")} {
+		b, err := os.ReadFile(f)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			if l != "" && l != "compose version --short" {
+				out = append(out, l)
+			}
+		}
+	}
+	return out
+}
+
+func TestRmOrderDownRemoveThenVolumes(t *testing.T) {
+	src, wt, sd, log := rmFixture(t)
+	name := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME")
+	if code, _, errs := runCmd(t, src, sd, "rm", "feat"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	want := []string{
+		"compose -p " + name + " --project-directory " + wt + " down",
+		"volume ls -q --filter label=com.docker.compose.project=" + name,
+		"volume rm v1 v2",
+		"worktree gone",
+	}
+	if got := dockerCalls(t, log); !reflect.DeepEqual(got, want) {
+		t.Errorf("docker calls:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !gone(t, wt) || slotOf(t, sd, wt) != 0 {
+		t.Errorf("worktree gone %v, slot %d", gone(t, wt), slotOf(t, sd, wt))
+	}
+}
+
+func TestRmLockedKeepsSlotAndVolumes(t *testing.T) {
+	src, wt, sd, log := rmFixture(t)
+	name := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME")
+	testutil.Git(t, src, "worktree", "lock", wt)
+	code, _, errs := runCmd(t, src, sd, "rm", "feat", "--force")
+	if code != 1 || !strings.Contains(errs, "locked") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	want := []string{"compose -p " + name + " --project-directory " + wt + " down"}
+	if got := dockerCalls(t, log); !reflect.DeepEqual(got, want) {
+		t.Errorf("docker calls:\n%s", strings.Join(got, "\n"))
+	}
+	if gone(t, wt) || slotOf(t, sd, wt) == 0 {
+		t.Errorf("worktree gone %v, slot %d", gone(t, wt), slotOf(t, sd, wt))
 	}
 }
 
