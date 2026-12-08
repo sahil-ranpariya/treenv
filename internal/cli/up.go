@@ -5,8 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
-	"sort"
+	"strings"
 
 	"github.com/sahil-ranpariya/treenv/internal/config"
 	"github.com/sahil-ranpariya/treenv/internal/git"
@@ -80,12 +81,7 @@ func runUp(env Env, arg string) error {
 	if err != nil {
 		return err
 	}
-	rels := make([]string, 0, len(writes))
-	for rel := range writes {
-		rels = append(rels, rel)
-	}
-	sort.Strings(rels)
-	for _, rel := range rels {
+	for _, rel := range sortedKeys(writes) {
 		p := filepath.Join(target, filepath.FromSlash(rel))
 		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
 			if err := excludeIfVisible(target, rel); err != nil {
@@ -94,6 +90,9 @@ func runUp(env Env, arg string) error {
 		}
 		if err := os.WriteFile(p, writes[rel], 0o644); err != nil {
 			return err
+		}
+		if base := strings.TrimSuffix(rel, ".local"); base != rel && git.IsTracked(target, base) {
+			warnf(env, "%s is committed; overrides written to %s (apps that load only %s with plain dotenv won't see them)", base, rel, path.Base(base))
 		}
 	}
 

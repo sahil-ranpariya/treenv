@@ -104,7 +104,17 @@ func slotOf(t *testing.T, stateDir, path string) int {
 func TestUpCopiesAndShifts(t *testing.T) {
 	src, wt, _ := setupRepo(t)
 	sd := t.TempDir()
-	out := mustUp(t, wt, sd)
+	code, out, errs := runCmd(t, wt, sd, "up")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	const warn = "treenv: warning: .env.development is committed; overrides written to .env.development.local (apps that load only .env.development with plain dotenv won't see them)\n"
+	if strings.Count(errs, "treenv: warning: ") != 1 || !strings.Contains(errs, warn) {
+		t.Errorf("first up stderr:\n%s", errs)
+	}
+	if _, _, errs := runCmd(t, wt, sd, "up"); errs != "" {
+		t.Errorf("second up should be quiet, stderr:\n%s", errs)
+	}
 	wantEnv(t, wt, ".env", map[string]string{
 		"PORT": "3100", "DB_PORT": "5532", "DATABASE_URL": "postgres://u:p@localhost:5532/db", "SMTP_PORT": "587",
 	})
