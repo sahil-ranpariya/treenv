@@ -1,0 +1,132 @@
+package cli
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/sahil-ranpariya/treenv/internal/compose"
+	"github.com/sahil-ranpariya/treenv/internal/envfile"
+	"github.com/sahil-ranpariya/treenv/internal/git"
+	"github.com/sahil-ranpariya/treenv/internal/names"
+	"github.com/sahil-ranpariya/treenv/internal/ports"
+	"github.com/sahil-ranpariya/treenv/internal/slots"
+)
+
+// composeProjects names one Compose project per folder holding a tracked compose file.
+func composeProjects(tracked []string, repo, slug string) []slots.Project {
+	var out []slots.Project
+	seen := map[string]bool{}
+	for _, rel := range tracked {
+		dir := path.Dir(rel)
+		if !compose.IsComposeFile(rel) || seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		folder := dir
+		if dir == "." {
+			folder = ""
+		}
+		out = append(out, slots.Project{Name: names.ProjectName(repo, slug, folder), Dir: dir})
+	}
+	return out
+}
+
+// composePorts checks Docker and reads each project's published ports, resolved with the source
+// folder's .env, plus their base ports. Without projects or Docker it returns no ports.
+func composePorts(env Env, src, target string, projects []slots.Project, available func() bool) (published [][]compose.Port, bases []int, err error) {
+	if len(projects) == 0 {
+		return nil, nil, nil
+	}
+	if !available() {
+		warnf(env, "docker compose not found; skipping Compose isolation")
+		return nil, nil, nil
+	}
+	if v, _ := compose.Version(); !compose.VersionOK(v) {
+		return nil, nil, fmt.Errorf("docker compose 2.24 or newer is required (found %s)", v)
+	}
+	for _, p := range projects {
+		dir := filepath.Join(target, filepath.FromSlash(p.Dir))
+		envFile := filepath.Join(src, filepath.FromSlash(p.Dir), ".env")
+		if _, err := os.Stat(envFile); err != nil {
+			envFile = ""
+		}
+		ps, err := compose.Published(dir, compose.Files(dir), envFile)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", p.Dir, err)
+		}
+		published = append(published, ps)
+		bases = append(bases, compose.BasePorts(ps)...)
+	}
+	return published, bases, nil
+}
+
+// downStale stops the Compose projects of freed stale slots, keeping volumes. Failures are warnings.
+func downStale(env Env, stale map[int]*slots.Entry, available func() bool) {
+	for _, e := range stale {
+		for _, p := range e.Projects {
+			if !available() {
+				return
+			}
+			if err := compose.Down("", p.Name, false); err != nil {
+				warnf(env, "%v", err)
+			}
+		}
+	}
+}
+
+// isolateCompose writes each project's port override and the COMPOSE_* keys of its folder's .env.
+// It returns the shifted ports and their "<project> <service> <port>" display lines.
+func isolateCompose(env Env, src, target string, projects []slots.Project, published [][]compose.Port, slot int) (shifted []int, display []string, err error) {
+	sep := compose.PathSeparator()
+	for i, ps := range published {
+		p := projects[i]
+		envRel := path.Join(p.Dir, ".env")
+		if git.IsTracked(target, envRel) {
+			warnf(env, "%s is tracked; skipping Compose isolation for %s", envRel, p.Dir)
+			continue
+		}
+		if fi, err := os.Lstat(filepath.Join(target, filepath.FromSlash(envRel))); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			warnf(env, "%s is a symlink; skipping Compose isolation for %s", envRel, p.Dir)
+			continue
+		}
+		override, err := compose.RenderOverride(ps, slot)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", p.Dir, err)
+		}
+		if err := writeChanged(target, path.Join(p.Dir, compose.OverrideFile), override); err != nil {
+			return nil, nil, err
+		}
+
+		srcEnv, err := readOptional(filepath.Join(src, filepath.FromSlash(envRel)))
+		if err != nil {
+			return nil, nil, err
+		}
+		files, _ := envfile.Parse(srcEnv).Get("COMPOSE_FILE")
+		if files == "" {
+			files = strings.Join(compose.Files(filepath.Join(target, filepath.FromSlash(p.Dir))), sep)
+		}
+		cur, err := readOptional(filepath.Join(target, filepath.FromSlash(envRel)))
+		if err != nil {
+			return nil, nil, err
+		}
+		f := envfile.Parse(cur)
+		f.Set("COMPOSE_PROJECT_NAME", p.Name)
+		f.Set("COMPOSE_FILE", files+sep+compose.OverrideFile)
+		if err := writeChanged(target, envRel, f.Bytes()); err != nil {
+			return nil, nil, err
+		}
+
+		for _, port := range ps {
+			for _, b := range compose.BasePorts([]compose.Port{port}) {
+				s := b + slot*ports.Step // RenderOverride already rejected overflow
+				shifted = append(shifted, s)
+				display = append(display, fmt.Sprintf("%s %s %d", p.Name, port.Service, s))
+			}
+		}
+	}
+	return shifted, display, nil
+}

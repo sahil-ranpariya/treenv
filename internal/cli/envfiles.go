@@ -96,6 +96,26 @@ func excludeIfVisible(target, rel string) error {
 	return git.AddExclude(target, "/"+rel)
 }
 
+// writeChanged writes data to rel under target unless it already holds it. It refuses tracked
+// files and hides a file it creates from git.
+func writeChanged(target, rel string, data []byte) error {
+	p := filepath.Join(target, filepath.FromSlash(rel))
+	old, err := os.ReadFile(p)
+	switch {
+	case err == nil && bytes.Equal(old, data):
+		return nil
+	case git.IsTracked(target, rel):
+		return fmt.Errorf("refusing to write %s: it is tracked", rel)
+	case errors.Is(err, fs.ErrNotExist):
+		if err := excludeIfVisible(target, rel); err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	}
+	return os.WriteFile(p, data, 0o644)
+}
+
 // envPlan computes the env file contents for slot. writes maps slash-form paths (relative to
 // target) to new bytes and holds only files whose bytes change. shifted and display list the
 // shifted ports, display as "<file> KEY=<port>" sorted by file and key; warnings are for the caller to print.

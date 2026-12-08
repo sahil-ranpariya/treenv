@@ -4,11 +4,17 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
+	"syscall"
 
+	"github.com/sahil-ranpariya/treenv/internal/compose"
 	"github.com/sahil-ranpariya/treenv/internal/config"
 	"github.com/sahil-ranpariya/treenv/internal/git"
+	"github.com/sahil-ranpariya/treenv/internal/install"
 	"github.com/sahil-ranpariya/treenv/internal/names"
 	"github.com/sahil-ranpariya/treenv/internal/ports"
 	"github.com/sahil-ranpariya/treenv/internal/slots"
@@ -16,7 +22,7 @@ import (
 
 const upUsage = "usage: treenv up [path]\n"
 
-// up isolates a worktree: slot, env file copies and shifted ports. Safe to re-run.
+// up isolates a worktree: slot, env file copies, shifted ports, Compose override and installs. Safe to re-run.
 func up(env Env, args []string) int {
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
@@ -40,59 +46,73 @@ func up(env Env, args []string) int {
 }
 
 func runUp(env Env, arg string) error {
-	target, src, _, err := resolveWorktree(env, arg)
+	target, src, wt, err := resolveWorktree(env, arg)
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(target)
+	if err != nil {
+		return err
+	}
+	tracked, err := git.LsFiles(target)
 	if err != nil {
 		return err
 	}
 	if target == src.Path {
 		fmt.Fprintln(env.Stdout, "source worktree: nothing to isolate")
+		runInstall(env, target, cfg, tracked)
 		return nil
-	}
-	cfg, err := config.Load(target)
-	if err != nil {
-		return err
 	}
 	common, err := git.CommonDir(target)
 	if err != nil {
 		return err
 	}
 
+	projects := composeProjects(tracked, git.RepoName(common), worktreeSlug(wt))
+	available := sync.OnceValue(compose.Available) // Docker is looked up only when there is Compose work
+	published, composeBases, err := composePorts(env, src.Path, target, projects, available)
+	if err != nil {
+		return err
+	}
+
 	var slot int
-	var stale map[int]*slots.Entry // Task 11 runs compose down for these
+	var stale map[int]*slots.Entry
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
 		stale = r.Stale(func(p string) bool { _, err := os.Stat(p); return err == nil })
 		for s := range stale {
 			r.Release(s)
 		}
 		var err error
-		slot, err = r.Allocate(target, common)
+		if slot, err = r.Allocate(target, common); err == nil {
+			r.Slots[slot].Projects = projects
+		}
 		return err
 	})
 	if err != nil {
 		return err
 	}
+	downStale(env, stale, available)
 
 	if err := copyEnvFiles(src.Path, target); err != nil {
 		return err
 	}
-	writes, _, display, warnings, err := envPlan(src.Path, target, cfg, nil, slot)
+	writes, shifted, display, warnings, err := envPlan(src.Path, target, cfg, composeBases, slot)
 	if err != nil {
 		return err
 	}
 	for _, rel := range sortedKeys(writes) {
-		p := filepath.Join(target, filepath.FromSlash(rel))
-		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
-			if err := excludeIfVisible(target, rel); err != nil {
-				return err
-			}
-		}
-		if err := os.WriteFile(p, writes[rel], 0o644); err != nil {
+		if err := writeChanged(target, rel, writes[rel]); err != nil {
 			return err
 		}
 	}
 	for _, w := range warnings {
 		warnf(env, "%s", w)
 	}
+	composeShifted, composeDisplay, err := isolateCompose(env, src.Path, target, projects, published, slot)
+	if err != nil {
+		return err
+	}
+	display = append(display, composeDisplay...)
 
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
 		if _, e := r.Find(target); e != nil {
@@ -103,11 +123,34 @@ func runUp(env Env, arg string) error {
 	if err != nil {
 		return err
 	}
+	warnBusyPorts(env, append(shifted, composeShifted...))
 	fmt.Fprintf(env.Stdout, "slot %d (+%d)\n", slot, slot*ports.Step)
 	for _, d := range display {
 		fmt.Fprintln(env.Stdout, d)
 	}
+	runInstall(env, target, cfg, tracked)
 	return nil
+}
+
+// warnBusyPorts warns about assigned ports something already listens on. treenv never kills it.
+func warnBusyPorts(env Env, ps []int) {
+	slices.Sort(ps)
+	for _, p := range slices.Compact(ps) {
+		l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
+		if err == nil {
+			l.Close()
+		} else if !errors.Is(err, syscall.EACCES) { // a privileged port tells us nothing
+			warnf(env, "port %d is already in use", p)
+		}
+	}
+}
+
+// runInstall installs dependencies. Their output goes to stderr so stdout stays machine-readable.
+func runInstall(env Env, target string, cfg config.Config, tracked []string) {
+	read := func(rel string) ([]byte, error) { return os.ReadFile(filepath.Join(target, filepath.FromSlash(rel))) }
+	for _, w := range install.Run(target, install.Steps(cfg.Install.Commands, tracked, read), env.Stderr) {
+		warnf(env, "%s", w)
+	}
 }
 
 // resolveWorktree finds the worktree containing arg (or env.Dir), its git-reported path and the source worktree.

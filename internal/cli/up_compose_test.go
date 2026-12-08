@@ -1,0 +1,168 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/sahil-ranpariya/treenv/internal/compose"
+	"github.com/sahil-ranpariya/treenv/internal/slots"
+	"github.com/sahil-ranpariya/treenv/internal/testutil"
+)
+
+func TestUpWarnsPortInUse(t *testing.T) {
+	_, wt, _ := setupRepo(t)
+	l, err := net.Listen("tcp", ":3100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	code, _, errs := runCmd(t, wt, t.TempDir(), "up")
+	if code != 0 || !strings.Contains(errs, "treenv: warning: port 3100 is already in use\n") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+}
+
+func exists(t *testing.T, root, rel string) bool {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+func TestUpInstalls(t *testing.T) {
+	src, wt, wt2 := setupRepo(t)
+	testutil.FakeTool(t, "npm", "installed")
+	for _, w := range []string{src, wt, wt2} {
+		testutil.Write(t, w, "package-lock.json", "{}\n")
+		testutil.Write(t, w, "apps/web/package-lock.json", "{}\n")
+	}
+	testutil.Write(t, wt2, ".treenv.toml", "[install]\ncommands = []\n")
+	for _, w := range []string{src, wt, wt2} {
+		testutil.Commit(t, w, "lockfiles")
+	}
+	sd := t.TempDir()
+	mustUp(t, wt, sd)
+	mustUp(t, src, sd) // source mode only installs
+	for _, w := range []string{wt, src} {
+		for _, rel := range []string{"installed", "apps/web/installed"} {
+			if !exists(t, w, rel) {
+				t.Errorf("%s/%s missing", w, rel)
+			}
+		}
+	}
+	mustUp(t, wt2, sd)
+	for _, rel := range []string{"installed", "apps/web/installed"} {
+		if exists(t, wt2, rel) {
+			t.Errorf("wt2/%s exists with installs turned off", rel)
+		}
+	}
+}
+
+func TestUpNoDockerSkipsCompose(t *testing.T) {
+	if compose.Available() {
+		t.Skip("docker compose is available")
+	}
+	_, wt, _ := setupRepo(t)
+	testutil.Write(t, wt, "compose.yaml", "services: {}\n")
+	testutil.Write(t, wt, "apps/api/docker-compose.yml", "services: {}\n")
+	testutil.Commit(t, wt, "compose")
+	sd := t.TempDir()
+	code, _, errs := runCmd(t, wt, sd, "up")
+	if code != 0 || strings.Count(errs, "treenv: warning: docker compose not found; skipping Compose isolation\n") != 1 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if exists(t, wt, compose.OverrideFile) {
+		t.Error("override written without docker")
+	}
+	r, err := slots.Read(sd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []slots.Project{{Name: "repo-feat-apps-api", Dir: "apps/api"}, {Name: "repo-feat", Dir: "."}}
+	if _, e := r.Find(wt); e == nil || !reflect.DeepEqual(e.Projects, want) {
+		t.Errorf("entry: %+v", e)
+	}
+}
+
+func dockerCompose(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("docker", append([]string{"compose"}, args...)...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("docker compose %s in %s: %v\n%s", strings.Join(args, " "), dir, err, stderr.String())
+	}
+	return string(out)
+}
+
+func TestUpComposeDocker(t *testing.T) {
+	if !compose.Available() {
+		t.Skip("docker compose not available")
+	}
+	src := testutil.Repo(t)
+	testutil.Write(t, src, ".gitignore", "/.env\n")
+	testutil.Write(t, src, "compose.yaml", "services:\n  web:\n    image: busybox:stable\n    command: [\"sleep\", \"3600\"]\n"+
+		"    ports:\n      - \"${WEB_PORT:-18080}:8080\"\n      - \"18081:8081\"\n    volumes:\n      - data:/data\nvolumes:\n  data:\n")
+	testutil.Write(t, src, "compose.override.yaml", "services:\n  web:\n    labels:\n      x: \"1\"\n")
+	testutil.Commit(t, src, "compose")
+	testutil.Write(t, src, ".env", "WEB_PORT=18080\n")
+	wt := filepath.Join(filepath.Dir(src), "wt")
+	testutil.Git(t, src, "worktree", "add", "-b", "feat", wt)
+	t.Cleanup(func() {
+		for _, d := range []string{wt, src} {
+			cmd := exec.Command("docker", "compose", "down", "-v")
+			cmd.Dir = d
+			_ = cmd.Run()
+		}
+	})
+	sd := t.TempDir()
+
+	mustUp(t, wt, sd)
+	sep := compose.PathSeparator()
+	wantEnv(t, wt, ".env", map[string]string{
+		"COMPOSE_PROJECT_NAME": "repo-feat",
+		"COMPOSE_FILE":         "compose.yaml" + sep + "compose.override.yaml" + sep + compose.OverrideFile,
+	})
+	override := readFile(t, wt, compose.OverrideFile)
+	dockerCompose(t, wt, "up", "-d")
+	dockerCompose(t, src, "up", "-d")
+	mustUp(t, wt, sd)
+
+	dec := json.NewDecoder(strings.NewReader(dockerCompose(t, wt, "ps", "--format", "json")))
+	published, labeled := map[int]bool{}, false
+	for dec.More() {
+		var c struct {
+			Labels     string
+			Publishers []struct{ PublishedPort int }
+		}
+		if err := dec.Decode(&c); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range c.Publishers {
+			published[p.PublishedPort] = true
+		}
+		for _, l := range strings.Split(c.Labels, ",") {
+			labeled = labeled || l == "x=1"
+		}
+	}
+	if !published[18180] || !published[18181] || published[18080] || !labeled {
+		t.Errorf("published %v, labeled %v", published, labeled)
+	}
+	if got := readFile(t, wt, compose.OverrideFile); got != override {
+		t.Errorf("override changed on second up:\n%s\n---\n%s", override, got)
+	}
+	if st := testutil.Git(t, wt, "status", "--porcelain"); st != "" {
+		t.Errorf("git status not clean:\n%s", st)
+	}
+}
