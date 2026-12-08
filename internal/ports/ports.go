@@ -29,7 +29,7 @@ func Shift(base, slot int) (int, error) {
 
 // Owned returns the base port for each env key treenv should shift.
 // Keys whose value is not an integer in 1..65535 are skipped, as are keys
-// whose sibling host (PORT->HOST) is set to a non-local host.
+// whose sibling host (PORT->HOST) is set to a non-local host; an empty host counts as absent.
 func Owned(env map[string]string, extraKeys, skipKeys []string) map[string]int {
 	extra := make(map[string]bool, len(extraKeys))
 	for _, k := range extraKeys {
@@ -46,8 +46,8 @@ func Owned(env map[string]string, extraKeys, skipKeys []string) map[string]int {
 			continue
 		}
 		if strings.HasSuffix(k, "PORT") {
-			host, ok := env[strings.TrimSuffix(k, "PORT")+"HOST"]
-			if ok && !isLocalHost(strings.TrimSpace(host)) {
+			host := strings.TrimSpace(env[strings.TrimSuffix(k, "PORT")+"HOST"])
+			if host != "" && !isLocalHost(host) {
 				continue
 			}
 		}

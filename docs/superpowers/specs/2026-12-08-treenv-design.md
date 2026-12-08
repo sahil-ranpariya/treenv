@@ -77,7 +77,7 @@ This also covers the "bare repo + worktrees" layout. `rm` refuses to remove the 
 
 ### Port ownership
 treenv owns these ports:
-- **`*PORT` keys:** keys matching `^([A-Z0-9_]*_)?PORT$` (so `SUPPORT` doesn't match), but only when the sibling `<prefix>_HOST` key is missing or local (`localhost`, `127.0.0.1`, `0.0.0.0`). `SMTP_PORT` with `SMTP_HOST=smtp.sendgrid.net` is left alone.
+- **`*PORT` keys:** keys matching `^([A-Z0-9_]*_)?PORT$` (so `SUPPORT` doesn't match), but only when the sibling `<prefix>_HOST` key is missing, empty or local (`localhost`, `127.0.0.1`, `0.0.0.0`). `SMTP_PORT` with `SMTP_HOST=smtp.sendgrid.net` is left alone.
 - **`ports.extra_keys`:** any keys listed there.
 - **Compose host ports:** every published host port in a compose file.
 

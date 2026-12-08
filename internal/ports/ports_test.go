@@ -26,6 +26,13 @@ func TestOwned(t *testing.T) {
 	}
 }
 
+func TestOwnedEmptyHostIsLocal(t *testing.T) {
+	got := Owned(map[string]string{"DB_PORT": "5432", "DB_HOST": "", "R_PORT": "6379", "R_HOST": "  "}, nil, nil)
+	if want := map[string]int{"DB_PORT": 5432, "R_PORT": 6379}; !reflect.DeepEqual(got, want) {
+		t.Errorf("empty *_HOST must count as absent: got %v", got)
+	}
+}
+
 func TestShift(t *testing.T) {
 	if got, err := Shift(3000, 1); err != nil || got != 3100 {
 		t.Errorf("Shift(3000,1) = %d, %v; want 3100", got, err)
