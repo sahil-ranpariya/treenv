@@ -119,6 +119,10 @@ func isolateCompose(env Env, src, target string, projects []slots.Project, publi
 			warnf(env, "%s is a symlink; skipping Compose isolation for %s", envRel, p.Dir)
 			continue
 		}
+		if outsideTarget(target, envRel) {
+			warnf(env, "%s is outside the worktree (symlinked folder); skipping Compose isolation for %s", envRel, p.Dir)
+			continue
+		}
 		override, err := compose.RenderOverride(ps, slot)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", p.Dir, err)

@@ -410,3 +410,64 @@ func TestUpSkipsTrackedEnvMissingFromWorktree(t *testing.T) {
 	}
 	wantEnv(t, wt, ".env", map[string]string{"PORT": "3100"})
 }
+
+// A symlinked parent folder must not let up write outside the worktree (here: into the source).
+func TestUpRefusesWritesThroughSymlinkedParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows; fake docker is a sh script")
+	}
+	fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;; *" config "*) echo '{"services":{}}';; esac`)
+	src, wt, _ := setupRepo(t)
+	testutil.Write(t, src, "apps/web/compose.yaml", "services: {}\n")
+	testutil.Write(t, src, "apps/web/.env.development", "WEB_PORT=4000\n")
+	testutil.Commit(t, src, "web")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	if err := os.RemoveAll(filepath.Join(wt, "apps")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(src, "apps"), filepath.Join(wt, "apps")); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, src)
+	code, _, errs := runCmd(t, wt, t.TempDir(), "up")
+	for _, w := range []string{
+		"apps/web/.env.development.local is outside the worktree (symlinked folder); leaving it alone",
+		"apps/web/.env is outside the worktree (symlinked folder); skipping Compose isolation for apps/web",
+	} {
+		if !strings.Contains(errs, "treenv: warning: "+w+"\n") {
+			t.Errorf("missing warning %q", w)
+		}
+	}
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	after := snapshot(t, src)
+	if len(after) != len(before) {
+		t.Errorf("files appeared in the source: %d -> %d", len(before), len(after))
+	}
+	for p, b := range before {
+		if after[p] != b {
+			t.Errorf("%s in the source changed:\n%s", p, after[p])
+		}
+	}
+	wantEnv(t, wt, ".env", map[string]string{"PORT": "3100"})
+}
+
+// Copying an env file must not create folders or files behind a symlinked folder either.
+func TestUpCopyRefusesSymlinkedParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	_, wt, _ := setupRepo(t)
+	other := t.TempDir()
+	if err := os.Symlink(other, filepath.Join(wt, "apps")); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runCmd(t, wt, t.TempDir(), "up")
+	if code != 0 || !strings.Contains(errs, "treenv: warning: apps/web/.env is outside the worktree (symlinked folder); leaving it alone\n") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if got := snapshot(t, other); len(got) != 0 {
+		t.Errorf("wrote behind the symlink: %v", got)
+	}
+}

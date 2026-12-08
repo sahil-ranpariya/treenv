@@ -55,7 +55,7 @@ func readOptional(p string) ([]byte, error) {
 }
 
 // copyEnvFiles copies the source's ignored env files that are missing in target, hiding new ones from git.
-func copyEnvFiles(src, target string) error {
+func copyEnvFiles(env Env, src, target string) error {
 	rels, err := envCandidates(src, ignoredArgs...)
 	if err != nil {
 		return err
@@ -63,6 +63,10 @@ func copyEnvFiles(src, target string) error {
 	for _, rel := range rels {
 		dst := filepath.Join(target, filepath.FromSlash(rel))
 		if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if outsideTarget(target, rel) {
+			warnf(env, "%s is outside the worktree (symlinked folder); leaving it alone", rel)
 			continue
 		}
 		from := filepath.Join(src, filepath.FromSlash(rel))
@@ -96,9 +100,32 @@ func excludeIfVisible(target, rel string) error {
 	return git.AddExclude(target, "/"+rel)
 }
 
+// outsideTarget reports whether rel's folder under target resolves outside target, through a
+// symlinked folder. A folder that doesn't exist yet is judged by its nearest existing ancestor.
+func outsideTarget(target, rel string) bool {
+	root, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return true
+	}
+	for dir := filepath.Dir(filepath.Join(target, filepath.FromSlash(rel))); ; dir = filepath.Dir(dir) {
+		real, err := filepath.EvalSymlinks(dir)
+		if errors.Is(err, fs.ErrNotExist) && dir != filepath.Dir(dir) {
+			continue
+		}
+		if err != nil {
+			return true
+		}
+		r, err := filepath.Rel(root, real)
+		return err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator))
+	}
+}
+
 // writeChanged writes data to rel under target unless it already holds it. It refuses tracked
-// files and hides a file it creates from git.
+// files and paths outside target, and hides a file it creates from git.
 func writeChanged(target, rel string, data []byte) error {
+	if outsideTarget(target, rel) {
+		return fmt.Errorf("refusing to write %s: it is outside the worktree", rel)
+	}
 	p := filepath.Join(target, filepath.FromSlash(rel))
 	old, err := os.ReadFile(p)
 	switch {
@@ -139,7 +166,7 @@ func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) 
 		bases[b] = true
 	}
 	var srcs []source
-	symlinks := map[string]bool{}
+	warned := map[string]bool{} // write paths already warned about
 	// Tracked first, so an ignored .env.X.local's own values win over .env.X's in the shared .local file.
 	for i, rel := range append(tracked, ignored...) {
 		data, err := readOptional(filepath.Join(src, filepath.FromSlash(rel)))
@@ -163,9 +190,16 @@ func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) 
 		}
 		// Never read or write through a symlink: it may point into the source worktree.
 		if fi, err := os.Lstat(filepath.Join(target, filepath.FromSlash(write))); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
-			if !symlinks[write] {
-				symlinks[write] = true
+			if !warned[write] {
+				warned[write] = true
 				warnings = append(warnings, write+" is a symlink; leaving it alone")
+			}
+			continue
+		}
+		if outsideTarget(target, write) {
+			if !warned[write] {
+				warned[write] = true
+				warnings = append(warnings, write+" is outside the worktree (symlinked folder); leaving it alone")
 			}
 			continue
 		}

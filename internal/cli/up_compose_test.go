@@ -139,6 +139,20 @@ func TestUpCopiesEnvBeforeComposeConfig(t *testing.T) {
 	wantEnv(t, wt, ".env", map[string]string{"PORT": "3100", "COMPOSE_PROJECT_NAME": "repo-feat"})
 }
 
+// fakeDocker puts a sh `docker` on PATH that logs each call's arguments, one per line, then runs body.
+// It returns the log file's path.
+func fakeDocker(t *testing.T, body string) string {
+	t.Helper()
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls.log")
+	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\n" + body + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
 func dockerCompose(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("docker", append([]string{"compose"}, args...)...)

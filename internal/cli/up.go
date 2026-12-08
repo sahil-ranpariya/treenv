@@ -69,7 +69,7 @@ func runUp(env Env, arg string) error {
 	}
 
 	// Copy first: `compose config` fails on a service env_file that is still missing here.
-	if err := copyEnvFiles(src.Path, target); err != nil {
+	if err := copyEnvFiles(env, src.Path, target); err != nil {
 		return err
 	}
 
