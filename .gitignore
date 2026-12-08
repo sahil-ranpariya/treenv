@@ -1,0 +1,10 @@
+# Go
+/dist/
+/treenv
+*.test
+coverage.out
+
+# leftovers from the earlier Python prototype
+.pytest_cache/
+*.egg-info/
+__pycache__/
