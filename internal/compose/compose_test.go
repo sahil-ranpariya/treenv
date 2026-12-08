@@ -170,3 +170,32 @@ func TestPublishedDocker(t *testing.T) {
 		t.Errorf("BasePorts = %v", bp)
 	}
 }
+
+func TestWithTargets(t *testing.T) {
+	src := []Port{
+		{Service: "api", Published: "3000", Target: 3000, Protocol: "tcp"},
+		{Service: "api", Published: "9229", Target: 9229, Protocol: "tcp"},
+		{Service: "db", Published: "5432", Target: 5432, Protocol: "tcp"},
+		{Service: "web", Published: "8080", Target: 80, Protocol: "tcp"},
+	}
+	resolved := []Port{
+		{Service: "api", Published: "3100", Target: 3100, Protocol: "tcp"}, // ${PORT}:${PORT} with PORT shifted
+		{Service: "api", Published: "9229", Target: 9229, Protocol: "tcp"},
+		{Service: "db", Published: "5432", Target: 5432, Protocol: "tcp"},
+		{Service: "db", Published: "5433", Target: 5433, Protocol: "tcp"}, // count differs: keep the source's
+		// web missing from the target resolution: keep the source's
+	}
+	got, mismatched := WithTargets(src, resolved)
+	want := []Port{
+		{Service: "api", Published: "3000", Target: 3100, Protocol: "tcp"},
+		{Service: "api", Published: "9229", Target: 9229, Protocol: "tcp"},
+		{Service: "db", Published: "5432", Target: 5432, Protocol: "tcp"},
+		{Service: "web", Published: "8080", Target: 80, Protocol: "tcp"},
+	}
+	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(mismatched, []string{"db", "web"}) {
+		t.Errorf("got %v, mismatched %v", got, mismatched)
+	}
+	if src[0].Target != 3000 {
+		t.Error("WithTargets modified its input")
+	}
+}

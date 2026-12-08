@@ -135,7 +135,26 @@ func isolateCompose(env Env, src, target string, projects []slots.Project, publi
 			warnf(env, "%s is outside the worktree (symlinked folder); skipping Compose isolation for %s", envRel, p.Dir)
 			continue
 		}
-		override, err := compose.RenderOverride(ps, slot)
+		dir := filepath.Join(target, filepath.FromSlash(p.Dir))
+		files, err := sourceComposeFile(src, p.Dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		// Host ports come from the source's values; container ports from this worktree's own .env
+		// (just written), since `${PORT}:${PORT}` makes the app listen on the shifted port.
+		targetEnv := filepath.Join(dir, ".env")
+		if _, err := os.Stat(targetEnv); err != nil {
+			targetEnv = ""
+		}
+		resolved, err := compose.Published(dir, composeFileList(files, dir), targetEnv)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", p.Dir, err)
+		}
+		withTargets, mismatched := compose.WithTargets(ps, resolved)
+		for _, svc := range mismatched {
+			warnf(env, "%s: service %s has a different number of ports in this worktree; keeping the source's container ports", p.Dir, svc)
+		}
+		override, err := compose.RenderOverride(withTargets, slot)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", p.Dir, err)
 		}
@@ -143,12 +162,8 @@ func isolateCompose(env Env, src, target string, projects []slots.Project, publi
 			return nil, nil, err
 		}
 
-		files, err := sourceComposeFile(src, p.Dir)
-		if err != nil {
-			return nil, nil, err
-		}
 		if files == "" {
-			files = strings.Join(compose.Files(filepath.Join(target, filepath.FromSlash(p.Dir))), sep)
+			files = strings.Join(compose.Files(dir), sep)
 		}
 		cur, err := readOptional(filepath.Join(target, filepath.FromSlash(envRel)))
 		if err != nil {

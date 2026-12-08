@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -262,5 +263,32 @@ func TestUpKeepsProjectNamesAcrossBranchRename(t *testing.T) {
 	want := []slots.Project{{Name: names.ProjectName("repo", "wt", "apps/api", common), Dir: "apps/api"}, {Name: name, Dir: "."}}
 	if _, e := r.Find(wt); e == nil || !reflect.DeepEqual(e.Projects, want) {
 		t.Errorf("entry projects %+v, want %+v", e, want)
+	}
+}
+
+// `ports: ["${PORT}:${PORT}"]`: the host port shifts from the source's 3000, and the container port
+// must match what the worktree's own .env (PORT=3100) makes the app listen on (R22).
+func TestUpOverrideTargetFromWorktreeEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	src, wt, _ := setupRepo(t)
+	ports := func(p int) string {
+		return fmt.Sprintf(`echo '{"services":{"api":{"ports":[{"target":%d,"published":"%d","protocol":"tcp"}]}}}'`, p, p)
+	}
+	log := fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;;
+*"--env-file `+src+`/.env "*) `+ports(3000)+`;;
+*"--env-file `+wt+`/.env "*) `+ports(3100)+`;;
+*) echo "unexpected: $*" >&2; exit 1;; esac`)
+	testutil.Write(t, src, "compose.yaml", "services: {}\n")
+	testutil.Commit(t, src, "compose")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	mustUp(t, wt, t.TempDir())
+	if o := readFile(t, wt, compose.OverrideFile); !strings.Contains(o, `- "3100:3100/tcp"`) {
+		t.Errorf("override:\n%s", o)
+	}
+	calls := readFile(t, filepath.Dir(log), filepath.Base(log))
+	if strings.Contains(calls, compose.OverrideFile) || !strings.Contains(calls, "--env-file "+wt+"/.env ") {
+		t.Errorf("docker calls:\n%s", calls)
 	}
 }

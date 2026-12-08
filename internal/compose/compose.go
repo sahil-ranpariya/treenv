@@ -154,6 +154,33 @@ func Published(dir string, files []string, envFile string) ([]Port, error) {
 	return ParsePorts(stdout.Bytes())
 }
 
+// WithTargets returns ports with each container (target) port taken from resolved, the same
+// files resolved with the worktree's own env, paired by service and port index. A service whose
+// port count differs keeps its own targets and is listed in mismatched (sorted).
+func WithTargets(ports, resolved []Port) (out []Port, mismatched []string) {
+	bySvc := map[string][]Port{}
+	for _, p := range resolved {
+		bySvc[p.Service] = append(bySvc[p.Service], p)
+	}
+	count := map[string]int{}
+	for _, p := range ports {
+		count[p.Service]++
+	}
+	out = make([]Port, len(ports))
+	seen := map[string]int{}
+	for i, p := range ports {
+		if r := bySvc[p.Service]; len(r) == count[p.Service] {
+			p.Target = r[seen[p.Service]].Target
+		} else if seen[p.Service] == 0 {
+			mismatched = append(mismatched, p.Service)
+		}
+		seen[p.Service]++
+		out[i] = p
+	}
+	sort.Strings(mismatched)
+	return out, mismatched
+}
+
 // withoutVars returns the KEY=VALUE entries of environ whose name is not a key of drop.
 func withoutVars(environ []string, drop map[string]string) []string {
 	out := []string{} // never nil: a nil cmd.Env inherits everything
