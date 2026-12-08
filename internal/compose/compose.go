@@ -1,0 +1,329 @@
+// Package compose reads published ports from `docker compose config` and
+// renders a port-shifting override file. It never invokes a shell.
+package compose
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/sahil-ranpariya/treenv/internal/envfile"
+)
+
+// OverrideFile is the generated Compose override written next to the project.
+const OverrideFile = ".treenv.compose.yaml"
+
+// Port is one port mapping of a service.
+type Port struct {
+	Service, HostIP, Published string
+	Target                     uint32
+	Protocol                   string
+}
+
+// Available reports whether `docker compose` works (any version).
+func Available() bool {
+	if _, err := exec.LookPath("docker"); err != nil {
+		return false
+	}
+	return exec.Command("docker", "compose", "version", "--short").Run() == nil
+}
+
+// Version returns the trimmed output of `docker compose version --short`.
+func Version() (string, error) {
+	out, err := exec.Command("docker", "compose", "version", "--short").Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// VersionOK reports whether short is Compose >= 2.24.
+func VersionOK(short string) bool {
+	s := strings.TrimPrefix(strings.TrimSpace(short), "v")
+	s, _, _ = strings.Cut(s, "-")
+	maj, min, ok := strings.Cut(s, ".")
+	if !ok {
+		return false
+	}
+	min, _, _ = strings.Cut(min, ".")
+	M, err1 := strconv.Atoi(maj)
+	m, err2 := strconv.Atoi(min)
+	return err1 == nil && err2 == nil && (M > 2 || (M == 2 && m >= 24))
+}
+
+var primaries = []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}
+
+// IsComposeFile reports whether rel's basename is a primary Compose file.
+func IsComposeFile(rel string) bool {
+	b := filepath.Base(filepath.FromSlash(rel))
+	for _, p := range primaries {
+		if b == p {
+			return true
+		}
+	}
+	return false
+}
+
+func exists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}
+
+// Files returns the basenames of the primary Compose file in dir (by
+// precedence) plus its override file if present; nil when there is no primary.
+func Files(dir string) []string {
+	for _, p := range primaries {
+		if !exists(filepath.Join(dir, p)) {
+			continue
+		}
+		files := []string{p}
+		base := strings.TrimSuffix(strings.TrimSuffix(p, ".yaml"), ".yml")
+		for _, ext := range []string{".yaml", ".yml"} {
+			if o := base + ".override" + ext; exists(filepath.Join(dir, o)) {
+				return append(files, o)
+			}
+		}
+		return files
+	}
+	return nil
+}
+
+// ConfigArgs builds the `docker` arguments that print the resolved config as JSON.
+func ConfigArgs(dir string, files []string, envFile string) []string {
+	args := []string{"compose", "--project-directory", dir}
+	for _, f := range files {
+		args = append(args, "-f", filepath.Join(dir, f))
+	}
+	if envFile != "" {
+		args = append(args, "--env-file", envFile)
+	}
+	// --profile "*" so services in inactive profiles are included and shifted too.
+	return append(args, "--profile", "*", "config", "--format", "json")
+}
+
+// ParsePorts parses `docker compose config --format json` output, sorted by
+// service then original order.
+func ParsePorts(configJSON []byte) ([]Port, error) {
+	var cfg struct {
+		Services map[string]struct {
+			Ports []struct {
+				HostIP    string          `json:"host_ip"`
+				Target    uint32          `json:"target"`
+				Published json.RawMessage `json:"published"`
+				Protocol  string          `json:"protocol"`
+			} `json:"ports"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(configJSON, &cfg); err != nil {
+		return nil, fmt.Errorf("parse compose config: %w", err)
+	}
+	names := make([]string, 0, len(cfg.Services))
+	for n := range cfg.Services {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var out []Port
+	for _, n := range names {
+		for _, p := range cfg.Services[n].Ports {
+			pub := strings.Trim(string(p.Published), `"`) // string in Compose v2, number tolerated
+			if pub == "null" {
+				pub = ""
+			}
+			out = append(out, Port{Service: n, HostIP: p.HostIP, Published: pub, Target: p.Target, Protocol: p.Protocol})
+		}
+	}
+	return out, nil
+}
+
+// Published runs `docker compose config` and returns the parsed ports.
+func Published(dir string, files []string, envFile string) ([]Port, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command("docker", ConfigArgs(dir, files, envFile)...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// Shell variables beat --env-file in Compose; a shifted one exported by direnv would shift twice.
+	if data, err := os.ReadFile(envFile); err == nil { // envFile "" fails to read
+		cmd.Env = withoutVars(os.Environ(), envfile.Parse(data).Map())
+	}
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("docker compose config: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return ParsePorts(stdout.Bytes())
+}
+
+// WithTargets returns ports with each container (target) port taken from resolved, the same
+// files resolved with the worktree's own env, paired by service and port index. A service whose
+// port count differs keeps its own targets and is listed in mismatched (sorted).
+func WithTargets(ports, resolved []Port) (out []Port, mismatched []string) {
+	bySvc := map[string][]Port{}
+	for _, p := range resolved {
+		bySvc[p.Service] = append(bySvc[p.Service], p)
+	}
+	count := map[string]int{}
+	for _, p := range ports {
+		count[p.Service]++
+	}
+	out = make([]Port, len(ports))
+	seen := map[string]int{}
+	for i, p := range ports {
+		if r := bySvc[p.Service]; len(r) == count[p.Service] {
+			p.Target = r[seen[p.Service]].Target
+		} else if seen[p.Service] == 0 {
+			mismatched = append(mismatched, p.Service)
+		}
+		seen[p.Service]++
+		out[i] = p
+	}
+	sort.Strings(mismatched)
+	return out, mismatched
+}
+
+// withoutVars returns the KEY=VALUE entries of environ whose name is not a key of drop.
+func withoutVars(environ []string, drop map[string]string) []string {
+	out := []string{} // never nil: a nil cmd.Env inherits everything
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if _, ok := drop[name]; !ok {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+// parseRange splits "8000" or "8000-8001" into its ends.
+func parseRange(s string) (lo, hi int, err error) {
+	a, b, isRange := strings.Cut(s, "-")
+	if lo, err = strconv.Atoi(a); err != nil {
+		return
+	}
+	if hi = lo; isRange {
+		hi, err = strconv.Atoi(b)
+	}
+	return
+}
+
+// BasePorts returns every published host port (ranges expanded), sorted and deduped.
+func BasePorts(ports []Port) []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, p := range ports {
+		if p.Published == "" {
+			continue
+		}
+		lo, hi, err := parseRange(p.Published)
+		if err != nil {
+			continue
+		}
+		for i := lo; i <= hi; i++ {
+			if !seen[i] {
+				seen[i] = true
+				out = append(out, i)
+			}
+		}
+	}
+	sort.Ints(out)
+	return out
+}
+
+// RenderOverride renders the override YAML shifting published ports by slot*100.
+func RenderOverride(ports []Port, slot int) ([]byte, error) {
+	const header = "# generated by treenv; do not edit\n"
+	bySvc := map[string][]Port{}
+	published := map[string]bool{}
+	for _, p := range ports {
+		bySvc[p.Service] = append(bySvc[p.Service], p)
+		if p.Published != "" {
+			published[p.Service] = true
+		}
+	}
+	names := make([]string, 0, len(published))
+	for n := range published {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return []byte(header + "services: {}\n"), nil
+	}
+	var b strings.Builder
+	b.WriteString(header + "services:\n")
+	for _, n := range names {
+		fmt.Fprintf(&b, "  %s:\n    ports: !override\n", n)
+		for _, p := range bySvc[n] {
+			proto := p.Protocol
+			if proto == "" {
+				proto = "tcp"
+			}
+			spec := fmt.Sprintf("%d/%s", p.Target, proto)
+			if p.Published != "" {
+				lo, hi, err := parseRange(p.Published)
+				if err != nil {
+					return nil, fmt.Errorf("service %s: bad published port %q", n, p.Published)
+				}
+				lo, hi = lo+slot*100, hi+slot*100
+				if hi > 65535 {
+					return nil, fmt.Errorf("service %s: port %s shifted by slot %d exceeds 65535", n, p.Published, slot)
+				}
+				host := strconv.Itoa(lo)
+				if hi != lo {
+					host += "-" + strconv.Itoa(hi)
+				}
+				if p.HostIP != "" {
+					ip := p.HostIP
+					if strings.Contains(ip, ":") { // IPv6 needs brackets in short syntax
+						ip = "[" + ip + "]"
+					}
+					host = ip + ":" + host
+				}
+				spec = host + ":" + spec
+			}
+			fmt.Fprintf(&b, "      - %q\n", spec)
+		}
+	}
+	return []byte(b.String()), nil
+}
+
+// Down runs `docker compose -p project down`, keeping volumes. A non-empty
+// dir is passed as --project-directory and used as cwd so its .env is read.
+func Down(dir, project string) error {
+	args := []string{"compose", "-p", project}
+	if dir != "" {
+		args = append(args, "--project-directory", dir)
+	}
+	cmd := exec.Command("docker", append(args, "down")...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("docker compose down: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// RemoveProjectVolumes deletes the volumes Compose created for project, found by its label.
+// It needs no compose file, so it works after the project's folder is gone.
+func RemoveProjectVolumes(project string) error {
+	var stderr bytes.Buffer
+	ls := exec.Command("docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project="+project)
+	ls.Stderr = &stderr
+	out, err := ls.Output()
+	if err != nil {
+		return fmt.Errorf("docker volume ls: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		return nil
+	}
+	if out, err := exec.Command("docker", append([]string{"volume", "rm"}, ids...)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("docker volume rm: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// PathSeparator is the COMPOSE_PATH_SEPARATOR for this OS.
+func PathSeparator() string {
+	if runtime.GOOS == "windows" {
+		return ";"
+	}
+	return ":"
+}

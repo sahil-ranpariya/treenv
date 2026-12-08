@@ -1,0 +1,21 @@
+name: ci
+on:
+  push:
+    branches: [main] # PR branches are covered by pull_request; avoids running every job twice
+  pull_request:
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      # Show whether the Docker tests actually ran (they skip silently without Docker).
+      - if: runner.os == 'Linux'
+        run: docker compose version && go test -v -count=1 -run 'Docker' ./internal/...

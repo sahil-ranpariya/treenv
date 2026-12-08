@@ -1,0 +1,283 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/sahil-ranpariya/treenv/internal/config"
+	"github.com/sahil-ranpariya/treenv/internal/envfile"
+	"github.com/sahil-ranpariya/treenv/internal/git"
+	"github.com/sahil-ranpariya/treenv/internal/ports"
+)
+
+// isEnvCandidate reports whether rel names an env file treenv copies and rewrites.
+func isEnvCandidate(rel string) bool {
+	b := path.Base(rel)
+	if b != ".env" && b != ".envrc" && !strings.HasPrefix(b, ".env.") {
+		return false
+	}
+	for _, s := range []string{".example", ".sample", ".template", ".dist"} {
+		if strings.HasSuffix(b, s) {
+			return false
+		}
+	}
+	return true
+}
+
+// envCandidates filters git ls-files output; entries ending in "/" are collapsed ignored folders.
+func envCandidates(dir string, args ...string) ([]string, error) {
+	files, err := git.LsFiles(dir, args...)
+	var out []string
+	for _, f := range files {
+		if !strings.HasSuffix(f, "/") && isEnvCandidate(f) {
+			out = append(out, f)
+		}
+	}
+	return out, err
+}
+
+var ignoredArgs = []string{"-o", "-i", "--exclude-standard", "--directory"}
+
+func readOptional(p string) ([]byte, error) {
+	b, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return b, err
+}
+
+// copyEnvFiles copies the source's ignored env files that are missing in target, hiding new ones from git.
+func copyEnvFiles(env Env, src, target string) error {
+	rels, err := envCandidates(src, ignoredArgs...)
+	if err != nil {
+		return err
+	}
+	for _, rel := range rels {
+		dst := filepath.Join(target, filepath.FromSlash(rel))
+		if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if outsideTarget(target, rel) {
+			warnf(env, "%s is outside the worktree (symlinked folder); leaving it alone", rel)
+			continue
+		}
+		from := filepath.Join(src, filepath.FromSlash(rel))
+		fi, err := os.Stat(from)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+		if err := excludeIfVisible(target, rel); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		// Mode is the source's permission bits minus umask, like cp.
+		if err := os.WriteFile(dst, data, fi.Mode().Perm()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// excludeIfVisible hides a file treenv is about to create via info/exclude unless gitignore already covers it.
+func excludeIfVisible(target, rel string) error {
+	if git.IsIgnored(target, rel) {
+		return nil
+	}
+	return git.AddExclude(target, "/"+rel)
+}
+
+// outsideTarget reports whether rel's folder under target resolves outside target, through a
+// symlinked folder. A folder that doesn't exist yet is judged by its nearest existing ancestor.
+func outsideTarget(target, rel string) bool {
+	root, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return true
+	}
+	for dir := filepath.Dir(filepath.Join(target, filepath.FromSlash(rel))); ; dir = filepath.Dir(dir) {
+		real, err := filepath.EvalSymlinks(dir)
+		if errors.Is(err, fs.ErrNotExist) && dir != filepath.Dir(dir) {
+			continue
+		}
+		if err != nil {
+			return true
+		}
+		r, err := filepath.Rel(root, real)
+		return err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator))
+	}
+}
+
+// writeChanged writes data to rel under target unless it already holds it. It refuses tracked
+// files and paths outside target, and hides a file it creates from git.
+func writeChanged(target, rel string, data []byte) error {
+	if outsideTarget(target, rel) {
+		return fmt.Errorf("refusing to write %s: it is outside the worktree", rel)
+	}
+	p := filepath.Join(target, filepath.FromSlash(rel))
+	old, err := os.ReadFile(p)
+	switch {
+	case err == nil && bytes.Equal(old, data):
+		return nil
+	case git.IsTracked(target, rel):
+		return fmt.Errorf("refusing to write %s: it is tracked", rel)
+	case errors.Is(err, fs.ErrNotExist):
+		if err := excludeIfVisible(target, rel); err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	}
+	return os.WriteFile(p, data, 0o644)
+}
+
+// envPlan computes the env file contents for slot. writes maps slash-form paths (relative to
+// target) to new bytes and holds only files whose bytes change. shifted and display list the
+// shifted ports, display as "<file> KEY=<port>" sorted by file and key; warnings are for the caller to print.
+// Base values always come from src; tracked files get their overrides in a ".local" sibling.
+func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) (writes map[string][]byte, shifted []int, display, warnings []string, err error) {
+	tracked, err := envCandidates(target)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	ignored, err := envCandidates(target, ignoredArgs...)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	type source struct {
+		rel, write string
+		vals       map[string]string
+		owned      map[string]int
+	}
+	bases := map[int]bool{}
+	for _, b := range extraBases {
+		bases[b] = true
+	}
+	var srcs []source
+	warned := map[string]bool{} // write paths already warned about
+	// Tracked first, so an ignored .env.X.local's own values win over .env.X's in the shared .local file.
+	for i, rel := range append(tracked, ignored...) {
+		data, err := readOptional(filepath.Join(src, filepath.FromSlash(rel)))
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		if data == nil {
+			continue
+		}
+		write := rel
+		if i < len(tracked) {
+			// Not checked out here (e.g. outside a sparse-checkout cone): nothing to override.
+			if _, err := os.Lstat(filepath.Join(target, filepath.FromSlash(rel))); errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if strings.HasSuffix(rel, ".local") {
+				warnings = append(warnings, rel+" is committed and already a .local file; skipping its overrides")
+				continue
+			}
+			write = rel + ".local"
+		}
+		// Never read or write through a symlink: it may point into the source worktree.
+		if fi, err := os.Lstat(filepath.Join(target, filepath.FromSlash(write))); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			if !warned[write] {
+				warned[write] = true
+				warnings = append(warnings, write+" is a symlink; leaving it alone")
+			}
+			continue
+		}
+		if outsideTarget(target, write) {
+			if !warned[write] {
+				warned[write] = true
+				warnings = append(warnings, write+" is outside the worktree (symlinked folder); leaving it alone")
+			}
+			continue
+		}
+		vals := envfile.Parse(data).Map()
+		s := source{rel: rel, write: write, vals: vals, owned: ports.Owned(vals, cfg.Ports.ExtraKeys, cfg.Ports.SkipKeys)}
+		for _, p := range s.owned {
+			bases[p] = true
+		}
+		srcs = append(srcs, s)
+	}
+
+	skip := map[string]bool{}
+	for _, k := range cfg.Ports.SkipKeys {
+		skip[k] = true
+	}
+	files, orig, byKey := map[string]*envfile.File{}, map[string][]byte{}, map[string]int{}
+	for _, s := range srcs {
+		f := files[s.write]
+		if f == nil {
+			data, err := readOptional(filepath.Join(target, filepath.FromSlash(s.write)))
+			if err != nil {
+				return nil, nil, nil, nil, err
+			}
+			f, orig[s.write] = envfile.Parse(data), data
+			files[s.write] = f
+		}
+		for _, k := range sortedKeys(s.vals) {
+			if base, ok := s.owned[k]; ok {
+				p, err := ports.Shift(base, slot)
+				if err != nil {
+					return nil, nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
+				}
+				f.Set(k, strconv.Itoa(p))
+				byKey[s.write+" "+k] = p
+			} else if !skip[k] {
+				v, err := ports.ShiftURLs(s.vals[k], bases, slot)
+				if err != nil {
+					return nil, nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
+				}
+				// Replace only a value treenv would have set itself; anything else is a user edit.
+				if cur, ok := f.Get(k); v != s.vals[k] && (!ok || cur == s.vals[k]) {
+					f.Set(k, v)
+				}
+			}
+		}
+	}
+
+	writes = map[string][]byte{}
+	for w, f := range files {
+		if b := f.Bytes(); !bytes.Equal(b, orig[w]) {
+			if git.IsTracked(target, w) {
+				return nil, nil, nil, nil, fmt.Errorf("refusing to write %s: it is tracked", w)
+			}
+			writes[w] = b
+		}
+	}
+	for _, s := range srcs {
+		if _, ok := writes[s.write]; !ok || s.write == s.rel {
+			continue
+		}
+		if path.Base(s.rel) == ".envrc" {
+			warnings = append(warnings, fmt.Sprintf("%s is committed; overrides written to %s, which direnv loads only if .envrc runs `source_env_if_exists .envrc.local`", s.rel, s.write))
+		} else {
+			warnings = append(warnings, fmt.Sprintf("%s is committed; overrides written to %s (apps that load only %s with plain dotenv won't see them)", s.rel, s.write, path.Base(s.rel)))
+		}
+	}
+	for _, k := range sortedKeys(byKey) {
+		shifted = append(shifted, byKey[k])
+		display = append(display, k+"="+strconv.Itoa(byKey[k]))
+	}
+	return writes, shifted, display, warnings, nil
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

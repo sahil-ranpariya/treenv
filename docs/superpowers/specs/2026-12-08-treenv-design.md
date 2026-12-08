@@ -62,7 +62,7 @@ AI coding tools (Claude Code, Cursor, Codex) and worktree managers (worktrunk, g
 | How values reach the app | Written into the worktree's env files. Existing keys are rewritten in place; missing keys go in a marked `# >>> treenv` … `# <<< treenv` block |
 | Ports | Numbered slots per machine; every owned port becomes its base + slot×100. A worktree keeps its slot until `rm` or until its folder is gone, so its ports never change while it exists |
 | Hard-coded Compose ports | Remapped automatically with a generated, hidden Compose override. `localhost` URLs in env files are moved to match |
-| Teardown | `down` stops Compose and keeps volumes and the slot. `rm` runs `compose down -v`, frees the slot and runs `git worktree remove`; it refuses dirty worktrees unless `--force` |
+| Teardown | `down` stops Compose and keeps volumes and the slot. `rm` stops Compose, runs `git worktree remove`, and only then deletes the volumes and frees the slot; it refuses dirty worktrees unless `--force` |
 | Dependencies | Each tracked lockfile, at any depth, gets one install in its folder. Config can override or disable this |
 | Hooks | Copy-paste snippets in the README; `treenv init` prints the ones for tools it detects |
 | Running dev servers | Warn which ports are still in use. Never kill |
@@ -77,7 +77,7 @@ This also covers the "bare repo + worktrees" layout. `rm` refuses to remove the 
 
 ### Port ownership
 treenv owns these ports:
-- **`*PORT` keys:** keys matching `^([A-Z0-9_]*_)?PORT$` (so `SUPPORT` doesn't match), but only when the sibling `<prefix>_HOST` key is missing or local (`localhost`, `127.0.0.1`, `0.0.0.0`). `SMTP_PORT` with `SMTP_HOST=smtp.sendgrid.net` is left alone.
+- **`*PORT` keys:** keys matching `^([A-Z0-9_]*_)?PORT$` (so `SUPPORT` doesn't match), but only when the sibling `<prefix>_HOST` key is missing, empty or local (`localhost`, `127.0.0.1`, `0.0.0.0`). `SMTP_PORT` with `SMTP_HOST=smtp.sendgrid.net` is left alone.
 - **`ports.extra_keys`:** any keys listed there.
 - **Compose host ports:** every published host port in a compose file.
 
@@ -102,9 +102,9 @@ How they're handled:
   3. **Take a slot:** reuse this worktree's slot if it has one; otherwise take the lowest free slot ≥ 1, machine-wide.
   4. **Copy env files:** every gitignored `.env*` and `.envrc` in the source worktree, at any depth, goes to the same relative path, but **only if it's missing** in the target. To list them, use `git ls-files -o -i --exclude-standard --directory`; it collapses ignored folders such as `node_modules/`.
   5. **Rewrite owned ports and URL ports** in env files (rules above). Base values always come from the source worktree's files. Ports above 65535 are an error.
-  6. **Set up Compose.** Each folder with a tracked compose file (`compose.y(a)ml` or `docker-compose.y(a)ml`, any depth) gets its **own project**: `<repo>-<slug>` at the root, `<repo>-<slug>-<folder-slug>` when nested, all made Compose-safe (lowercase, `[a-z0-9_-]`). For each folder:
-     - Read the resolved ports with `docker compose config --format json` (Docker's own parser, so no YAML library is needed).
-     - Write `.treenv.compose.yaml` with `ports: !override [...]` shifted by slot×100. This needs Compose ≥ 2.24; treenv checks `docker compose version` and stops with a clear error if it's older.
+  6. **Set up Compose.** Each folder with a tracked compose file (`compose.y(a)ml` or `docker-compose.y(a)ml`, any depth) gets its **own project**: `<repo>-<slug>-<h6>` at the root, `<repo>-<slug>-<folder-slug>-<h6>` when nested, all made Compose-safe (lowercase, `[a-z0-9_-]`). `<h6>` is the first 6 hex characters of sha256 of the worktree path (as git reports it, OS-native) and the raw folder. The readable part is lossy (`feat` + `apps` reads like `feat-apps`), so the hash is what keeps every worktree's projects distinct, across clones and within one clone; `rm` deletes volumes by project name. A worktree keeps the project names stored in its slot entry for folders it already has, so renaming its branch or detaching HEAD doesn't orphan its containers and volumes. For each folder:
+     - Read the resolved ports with `docker compose config --format json` (Docker's own parser, so no YAML library is needed). **Host ports** come from a run with the source folder's `.env`, so they are the base values. **Container ports** come from a second run in the target folder after its env files are written: the same base `-f` files (never `.treenv.compose.yaml`) with `--env-file` set to the target folder's `.env`. That way `"${PORT}:${PORT}"` maps the shifted host port to the port the app actually listens on. The two runs are paired by service and port index; if a service's port count differs, it keeps the source run's container ports and treenv warns.
+     - Write `.treenv.compose.yaml` with `ports: !override [...]`, host ports shifted by slot×100. This needs Compose ≥ 2.24; treenv checks `docker compose version` and stops with a clear error if it's older.
      - Write `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE=<original files><sep>.treenv.compose.yaml` into that folder's `.env`. `<sep>` comes from `COMPOSE_PATH_SEPARATOR`: `:` on Unix, `;` on Windows.
      - If that `.env` is tracked, warn and skip, because Compose only reads `.env`.
      - If Docker is missing, skip with a note.
@@ -128,7 +128,8 @@ How they're handled:
 - **`treenv down [path]`:** `docker compose -p <project> down` for each of the worktree's projects (only if Docker is present). Volumes and the slot are kept. Then it warns about ports still in use. Env files are left alone.
 - **`treenv rm <branch|path> [--force]`:**
   - **Refuses** if the target is the source worktree, or if `git status --porcelain` shows changes and `--force` isn't set.
-  - Then: `docker compose -p <project> down -v` for each project, free the slot, `git worktree remove [--force]`.
+  - Then, in this order: `docker compose -p <project> down` (without `-v`) in each project's folder, if Docker is present; `git worktree remove [--force]`; **only if git succeeded**, delete each project's volumes by label (`docker volume ls -q --filter label=com.docker.compose.project=<project>`, then `docker volume rm <ids...>`; failures are warnings) and free the slot.
+  - If git refuses (for example a locked worktree or one with initialized submodules), `rm` exits 1 with the containers stopped but the volumes and the slot kept.
   - The **branch is kept**. It **never** deletes files itself.
 - **`treenv ls`:** this repo's worktrees from `git worktree list`, with slot, ports and projects.
 - **`treenv init`:** prints hook snippets for tools it detects (`.claude/`, `.cursor/`, `.codex/`, worktrunk and gtr config files). It writes nothing.
@@ -157,7 +158,7 @@ That's the whole schema in v1.
 - `internal/install` (lockfile table)
 - `internal/compose` (config JSON in, override out)
 - Only dependency: `github.com/BurntSushi/toml`.
-- Module path: `github.com/sahil030804/treenv`.
+- Module path: `github.com/sahil-ranpariya/treenv`.
 
 ## Left to the implementer
 - Exact output wording.

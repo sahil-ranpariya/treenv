@@ -1,0 +1,12 @@
+{
+  "name": "app",
+  "services": {
+    "db": {"image": "postgres", "ports": [{"mode": "ingress", "target": 5432, "published": "5432", "protocol": "tcp"}]},
+    "web": {"image": "web", "ports": [
+      {"mode": "ingress", "host_ip": "127.0.0.1", "target": 3000, "published": "3000", "protocol": "tcp"},
+      {"mode": "ingress", "target": 9229, "protocol": "tcp"}
+    ]},
+    "worker": {"image": "worker"},
+    "range": {"image": "r", "ports": [{"mode": "ingress", "target": 8000, "published": "8000-8001", "protocol": "tcp"}]}
+  }
+}
