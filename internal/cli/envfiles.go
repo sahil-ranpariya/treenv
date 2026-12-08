@@ -1,0 +1,200 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/sahil-ranpariya/treenv/internal/config"
+	"github.com/sahil-ranpariya/treenv/internal/envfile"
+	"github.com/sahil-ranpariya/treenv/internal/git"
+	"github.com/sahil-ranpariya/treenv/internal/ports"
+)
+
+// isEnvCandidate reports whether rel names an env file treenv copies and rewrites.
+func isEnvCandidate(rel string) bool {
+	b := path.Base(rel)
+	if b != ".env" && b != ".envrc" && !strings.HasPrefix(b, ".env.") {
+		return false
+	}
+	for _, s := range []string{".example", ".sample", ".template", ".dist"} {
+		if strings.HasSuffix(b, s) {
+			return false
+		}
+	}
+	return true
+}
+
+// envCandidates filters git ls-files output; entries ending in "/" are collapsed ignored folders.
+func envCandidates(dir string, args ...string) ([]string, error) {
+	files, err := git.LsFiles(dir, args...)
+	var out []string
+	for _, f := range files {
+		if !strings.HasSuffix(f, "/") && isEnvCandidate(f) {
+			out = append(out, f)
+		}
+	}
+	return out, err
+}
+
+var ignoredArgs = []string{"-o", "-i", "--exclude-standard", "--directory"}
+
+func readOptional(p string) ([]byte, error) {
+	b, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return b, err
+}
+
+// copyEnvFiles copies the source's ignored env files that are missing in target, hiding new ones from git.
+func copyEnvFiles(src, target string) error {
+	rels, err := envCandidates(src, ignoredArgs...)
+	if err != nil {
+		return err
+	}
+	for _, rel := range rels {
+		dst := filepath.Join(target, filepath.FromSlash(rel))
+		if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		from := filepath.Join(src, filepath.FromSlash(rel))
+		fi, err := os.Stat(from)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+		if err := excludeIfVisible(target, rel); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		// Mode is the source's permission bits minus umask, like cp.
+		if err := os.WriteFile(dst, data, fi.Mode().Perm()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// excludeIfVisible hides a file treenv is about to create via info/exclude unless gitignore already covers it.
+func excludeIfVisible(target, rel string) error {
+	if git.IsIgnored(target, rel) {
+		return nil
+	}
+	return git.AddExclude(target, "/"+rel)
+}
+
+// envPlan computes the env file contents for slot. writes maps slash-form paths (relative to
+// target) to new bytes and holds only files whose bytes change. shifted and display list the
+// shifted ports, display as "<file> KEY=<port>" sorted by file and key.
+// Base values always come from src; tracked files get their overrides in a ".local" sibling.
+func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) (writes map[string][]byte, shifted []int, display []string, err error) {
+	tracked, err := envCandidates(target)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	ignored, err := envCandidates(target, ignoredArgs...)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	type source struct {
+		rel, write string
+		vals       map[string]string
+		owned      map[string]int
+	}
+	bases := map[int]bool{}
+	for _, b := range extraBases {
+		bases[b] = true
+	}
+	var srcs []source
+	// Tracked first, so an ignored .env.X.local's own values win over .env.X's in the shared .local file.
+	for i, rel := range append(tracked, ignored...) {
+		data, err := readOptional(filepath.Join(src, filepath.FromSlash(rel)))
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if data == nil {
+			continue
+		}
+		vals := envfile.Parse(data).Map()
+		s := source{rel: rel, write: rel, vals: vals, owned: ports.Owned(vals, cfg.Ports.ExtraKeys, cfg.Ports.SkipKeys)}
+		if i < len(tracked) {
+			s.write = rel + ".local"
+		}
+		for _, p := range s.owned {
+			bases[p] = true
+		}
+		srcs = append(srcs, s)
+	}
+
+	skip := map[string]bool{}
+	for _, k := range cfg.Ports.SkipKeys {
+		skip[k] = true
+	}
+	files, orig, byKey := map[string]*envfile.File{}, map[string][]byte{}, map[string]int{}
+	for _, s := range srcs {
+		f := files[s.write]
+		if f == nil {
+			data, err := readOptional(filepath.Join(target, filepath.FromSlash(s.write)))
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			f, orig[s.write] = envfile.Parse(data), data
+			files[s.write] = f
+		}
+		for _, k := range sortedKeys(s.vals) {
+			if base, ok := s.owned[k]; ok {
+				p, err := ports.Shift(base, slot)
+				if err != nil {
+					return nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
+				}
+				f.Set(k, strconv.Itoa(p))
+				byKey[s.write+" "+k] = p
+			} else if !skip[k] {
+				v, err := ports.ShiftURLs(s.vals[k], bases, slot)
+				if err != nil {
+					return nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
+				}
+				if v != s.vals[k] {
+					f.Set(k, v)
+				}
+			}
+		}
+	}
+
+	writes = map[string][]byte{}
+	for w, f := range files {
+		if b := f.Bytes(); !bytes.Equal(b, orig[w]) {
+			if git.IsTracked(target, w) {
+				return nil, nil, nil, fmt.Errorf("refusing to write %s: it is tracked", w)
+			}
+			writes[w] = b
+		}
+	}
+	for _, k := range sortedKeys(byKey) {
+		shifted = append(shifted, byKey[k])
+		display = append(display, k+"="+strconv.Itoa(byKey[k]))
+	}
+	return writes, shifted, display, nil
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

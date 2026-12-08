@@ -30,7 +30,9 @@ func Run(env Env, args []string) int {
 	case "--version", "-version", "version":
 		fmt.Fprintf(env.Stdout, "treenv %s\n", Version)
 		return 0
-	case "new", "up", "down", "rm", "ls", "init":
+	case "up":
+		return up(env, args[1:])
+	case "new", "down", "rm", "ls", "init":
 		fmt.Fprintf(env.Stderr, "treenv: %s: not implemented\n", args[0])
 		return 1
 	}
