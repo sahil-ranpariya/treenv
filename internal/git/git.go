@@ -42,7 +42,7 @@ func ParsePorcelain(out string) []Worktree {
 		key, val, _ := strings.Cut(line, " ")
 		switch key {
 		case "worktree":
-			ws = append(ws, Worktree{Path: val})
+			ws = append(ws, Worktree{Path: filepath.FromSlash(val)}) // git prints slashes on Windows
 		case "HEAD", "branch", "bare", "detached":
 			if len(ws) == 0 {
 				continue
@@ -73,11 +73,15 @@ func List(dir string) ([]Worktree, error) {
 }
 
 // Toplevel returns the root of the worktree containing dir.
-func Toplevel(dir string) (string, error) { return Run(dir, "rev-parse", "--show-toplevel") }
+func Toplevel(dir string) (string, error) {
+	out, err := Run(dir, "rev-parse", "--show-toplevel")
+	return filepath.FromSlash(out), err
+}
 
 // CommonDir returns the absolute shared git directory.
 func CommonDir(dir string) (string, error) {
-	return Run(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	out, err := Run(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	return filepath.FromSlash(out), err
 }
 
 // repoRoot is the common dir's parent when it is .git or .bare, else the common dir itself.

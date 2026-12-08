@@ -14,7 +14,7 @@ func TestParsePorcelain(t *testing.T) {
 	if len(w) != 4 {
 		t.Fatalf("got %d entries: %+v", len(w), w)
 	}
-	if w[0].Path != "/r" || w[0].Head != "aaa" || w[0].Branch != "main" {
+	if w[0].Path != filepath.FromSlash("/r") || w[0].Head != "aaa" || w[0].Branch != "main" {
 		t.Errorf("w[0] = %+v", w[0])
 	}
 	if w[1].Branch != "feature/x" {
