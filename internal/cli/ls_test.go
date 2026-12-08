@@ -142,8 +142,9 @@ func TestReadmeHasSnippets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	readme := strings.ReplaceAll(string(b), "\r\n", "\n") // a Windows checkout may have CRLF
 	for _, s := range snippets {
-		if !strings.Contains(string(b), s.Text) {
+		if !strings.Contains(readme, s.Text) {
 			t.Errorf("README lacks the %s snippet", s.Tool)
 		}
 	}

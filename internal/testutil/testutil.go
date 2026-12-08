@@ -10,6 +10,24 @@ import (
 	"testing"
 )
 
+// init makes every git a test (or the code under test) runs ignore the machine's git config,
+// ignore files and locale; child processes inherit the environment.
+func init() {
+	for k, v := range map[string]string{
+		"GIT_CONFIG_GLOBAL":   os.DevNull,
+		"GIT_CONFIG_NOSYSTEM": "1",
+		// Git's default ignore/attributes files live under $XDG_CONFIG_HOME/git even without config.
+		"XDG_CONFIG_HOME":     filepath.Join(os.TempDir(), "treenv-test-no-xdg-config"),
+		"LC_ALL":              "C",
+		"GIT_AUTHOR_NAME":     "treenv",
+		"GIT_AUTHOR_EMAIL":    "treenv@example.com",
+		"GIT_COMMITTER_NAME":  "treenv",
+		"GIT_COMMITTER_EMAIL": "treenv@example.com",
+	} {
+		os.Setenv(k, v)
+	}
+}
+
 // Repo creates <tmp>/repo with one commit "init" on branch main.
 func Repo(t *testing.T) string {
 	t.Helper()
