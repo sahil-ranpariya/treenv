@@ -89,7 +89,21 @@ pre-start = "treenv up"
 
 ## Install
 
-Not released yet. v1 will ship on GitHub Releases, Homebrew, Scoop and `go install`.
+Not released yet. Once v0.1.0 is tagged, these will work:
+
+```sh
+# Homebrew (macOS)
+brew install sahil-ranpariya/tap/treenv
+
+# Scoop (Windows)
+scoop bucket add sahil-ranpariya https://github.com/sahil-ranpariya/scoop-bucket
+scoop install treenv
+
+# Go
+go install github.com/sahil-ranpariya/treenv/cmd/treenv@latest
+```
+
+Or download a binary from [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases).
 
 ## Design
 
