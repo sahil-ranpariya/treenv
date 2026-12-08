@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -93,7 +94,12 @@ func TestNewStdinJSON(t *testing.T) {
 
 func TestNewStdinJSONCwd(t *testing.T) {
 	repo := testutil.Repo(t)
-	code, out, errs := runNew(t, t.TempDir(), t.TempDir(), `{"name":"a","cwd":"`+repo+`"}`, "--stdin-json")
+	// Marshal, don't concatenate: a Windows path's backslashes are not valid JSON escapes.
+	in, err := json.Marshal(map[string]string{"name": "a", "cwd": repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runNew(t, t.TempDir(), t.TempDir(), string(in), "--stdin-json")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, errs)
 	}
