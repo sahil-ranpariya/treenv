@@ -99,7 +99,8 @@ func ConfigArgs(dir string, files []string, envFile string) []string {
 	if envFile != "" {
 		args = append(args, "--env-file", envFile)
 	}
-	return append(args, "config", "--format", "json")
+	// --profile "*" so services in inactive profiles are included and shifted too.
+	return append(args, "--profile", "*", "config", "--format", "json")
 }
 
 // ParsePorts parses `docker compose config --format json` output, sorted by
@@ -225,7 +226,11 @@ func RenderOverride(ports []Port, slot int) ([]byte, error) {
 					host += "-" + strconv.Itoa(hi)
 				}
 				if p.HostIP != "" {
-					host = p.HostIP + ":" + host
+					ip := p.HostIP
+					if strings.Contains(ip, ":") { // IPv6 needs brackets in short syntax
+						ip = "[" + ip + "]"
+					}
+					host = ip + ":" + host
 				}
 				spec = host + ":" + spec
 			}

@@ -54,14 +54,13 @@ func TestIsComposeFile(t *testing.T) {
 func TestConfigArgsUsesSourceEnv(t *testing.T) {
 	dir := filepath.FromSlash("/w/app")
 	got := ConfigArgs(dir, []string{"compose.yaml"}, "/src/app/.env")
-	want := []string{"compose", "--project-directory", dir, "-f", filepath.Join(dir, "compose.yaml"), "--env-file", "/src/app/.env", "config", "--format", "json"}
+	want := []string{"compose", "--project-directory", dir, "-f", filepath.Join(dir, "compose.yaml"), "--env-file", "/src/app/.env", "--profile", "*", "config", "--format", "json"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v want %v", got, want)
 	}
-	for _, a := range ConfigArgs(dir, []string{"compose.yaml"}, "") {
-		if a == "--env-file" {
-			t.Error("unexpected --env-file")
-		}
+	want = []string{"compose", "--project-directory", dir, "-f", filepath.Join(dir, "compose.yaml"), "--profile", "*", "config", "--format", "json"}
+	if got := ConfigArgs(dir, []string{"compose.yaml"}, ""); !reflect.DeepEqual(got, want) {
+		t.Errorf("no env: got %v want %v", got, want)
 	}
 }
 
@@ -100,6 +99,13 @@ func TestParsePortsLenient(t *testing.T) {
 	out, err := RenderOverride(ports, 2)
 	if err != nil || !strings.Contains(string(out), `"8280:80/tcp"`) {
 		t.Errorf("render: %s %v", out, err)
+	}
+}
+
+func TestRenderIPv6HostIP(t *testing.T) {
+	got, err := RenderOverride([]Port{{Service: "a", HostIP: "::1", Published: "8080", Target: 80, Protocol: "tcp"}}, 1)
+	if err != nil || !strings.Contains(string(got), `- "[::1]:8180:80/tcp"`) {
+		t.Errorf("got %q %v", got, err)
 	}
 }
 
