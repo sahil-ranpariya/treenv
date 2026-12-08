@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,5 +142,44 @@ func TestMaxSlot(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("501st allocation should fail")
+	}
+}
+
+func TestUnlockLeavesForeignLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "slots.lock")
+	unlock, err := lock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate our lock having been broken and re-taken by someone else.
+	os.WriteFile(path, []byte("other-token"), 0o600)
+	unlock()
+	if b, err := os.ReadFile(path); err != nil || string(b) != "other-token" {
+		t.Fatalf("foreign lock removed or changed: %q, %v", b, err)
+	}
+}
+
+func TestStaleBreakFailureTimesOut(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a read-only directory that is enforced")
+	}
+	dir := t.TempDir()
+	lockPath := filepath.Join(dir, "slots.lock")
+	os.WriteFile(lockPath, []byte("x"), 0o600)
+	old := time.Now().Add(-time.Minute)
+	os.Chtimes(lockPath, old, old)
+	os.Chmod(dir, 0o500) // rename/remove of the stale lock now fails
+	defer os.Chmod(dir, 0o700)
+	oldWait := lockWait
+	lockWait = 300 * time.Millisecond
+	defer func() { lockWait = oldWait }()
+
+	start := time.Now()
+	err := Update(dir, func(r *Registry) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "another treenv is running") {
+		t.Fatalf("err = %v", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("took %v", d)
 	}
 }

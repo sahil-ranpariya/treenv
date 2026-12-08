@@ -28,7 +28,8 @@ type Registry struct {
 
 const MaxSlot = 500
 
-const (
+// Variables (not consts) so tests can shorten them.
+var (
 	retryEvery = 50 * time.Millisecond
 	lockWait   = 10 * time.Second
 	staleAfter = 30 * time.Second
@@ -55,20 +56,31 @@ func Update(stateDir string, fn func(r *Registry) error) error {
 }
 
 func lock(path string) (func(), error) {
+	// Unique token so unlock and stale-breaking never touch another holder's file.
+	token := fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
 	deadline := time.Now().Add(lockWait)
 	for {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
-			fmt.Fprint(f, os.Getpid()) // debugging aid only
-			return func() { f.Close(); os.Remove(path) }, nil
+			fmt.Fprint(f, token)
+			return func() {
+				f.Close()
+				// Only remove the lock if it is still ours (it may have been broken as stale).
+				if b, err := os.ReadFile(path); err == nil && string(b) == token {
+					os.Remove(path)
+				}
+			}, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
 			return nil, err
 		}
-		// shortcut: two processes may race to break the same stale lock; acceptable for a 30s-old lock.
 		if fi, serr := os.Stat(path); serr == nil && time.Since(fi.ModTime()) > staleAfter {
-			os.Remove(path)
-			continue
+			// Rename is atomic: one breaker wins, losers just retry. Failure falls through to the timeout/sleep.
+			// shortcut: a breaker holding an old Stat can still rename a lock freshly created by another; unlikely, upgrade if seen.
+			stale := path + ".stale-" + token
+			if os.Rename(path, stale) == nil {
+				os.Remove(stale)
+			}
 		}
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("another treenv is running (lock: %s)", path)
