@@ -164,3 +164,15 @@ func TestToplevelAndCommonDir(t *testing.T) {
 		t.Errorf("RepoName = %q", RepoName(cd))
 	}
 }
+
+func TestDirtyUntrackedWithShowUntrackedNo(t *testing.T) {
+	repo := testutil.Repo(t)
+	testutil.Git(t, repo, "config", "status.showUntrackedFiles", "no")
+	if d, err := Dirty(repo); err != nil || d {
+		t.Fatalf("clean repo: dirty=%v err=%v", d, err)
+	}
+	testutil.Write(t, repo, "notes.txt", "x\n")
+	if d, err := Dirty(repo); err != nil || !d {
+		t.Errorf("untracked file: dirty=%v err=%v, want true", d, err)
+	}
+}

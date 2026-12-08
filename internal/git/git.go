@@ -202,9 +202,10 @@ func RemoveWorktree(dir, path string, force bool) error {
 	return err
 }
 
-// Dirty reports whether `git status --porcelain` is non-empty.
+// Dirty reports whether `git status --porcelain` is non-empty. Untracked files always count,
+// whatever status.showUntrackedFiles says.
 func Dirty(dir string) (bool, error) {
-	out, err := Run(dir, "status", "--porcelain")
+	out, err := Run(dir, "status", "--porcelain", "--untracked-files=normal")
 	return out != "", err
 }
 

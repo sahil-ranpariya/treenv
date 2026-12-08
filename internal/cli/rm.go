@@ -3,7 +3,6 @@ package cli
 import (
 	"flag"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/sahil-ranpariya/treenv/internal/git"
@@ -37,7 +36,9 @@ func runRm(env Env, arg string, force bool) error {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(env.Dir, arg)
 	}
-	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+	// The path route is only for a worktree root; a subfolder that merely shares a branch's name must not
+	// resolve to the worktree around it.
+	if !isWorktreeRoot(path) {
 		ws, err := git.List(env.Dir)
 		if err != nil {
 			return err
@@ -90,4 +91,14 @@ func runRm(env Env, arg string, force bool) error {
 		return err
 	}
 	return git.RemoveWorktree(src.Path, target, force)
+}
+
+// isWorktreeRoot reports whether path is a directory that is itself a git worktree's top level.
+func isWorktreeRoot(path string) bool {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	top, err := git.Toplevel(real)
+	return err == nil && filepath.Clean(top) == filepath.Clean(real)
 }

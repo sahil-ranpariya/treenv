@@ -180,3 +180,33 @@ func readFileEnv(t *testing.T, root, key string) string {
 	t.Fatalf("%s not in .env", key)
 	return ""
 }
+
+func TestRmSubfolderNamedLikeBranch(t *testing.T) {
+	src, wt, wt2 := setupRepo(t)
+	testutil.Git(t, src, "worktree", "add", "-b", "api", filepath.Join(filepath.Dir(src), "wt3"))
+	wt3 := filepath.Join(filepath.Dir(src), "wt3")
+	testutil.Write(t, wt, "api/x.txt", "x\n")
+	testutil.Commit(t, wt, "api folder")
+	if code, _, errs := runCmd(t, wt, t.TempDir(), "rm", "api"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if !gone(t, wt3) || gone(t, wt) || gone(t, wt2) {
+		t.Errorf("wt3 gone=%v wt gone=%v wt2 gone=%v", gone(t, wt3), gone(t, wt), gone(t, wt2))
+	}
+	// From the source root a top-level folder named like a branch must not shadow it either.
+	testutil.Git(t, src, "worktree", "add", "-b", "apps", filepath.Join(filepath.Dir(src), "wt4"))
+	testutil.Write(t, src, "apps/y.txt", "y\n")
+	if code, _, errs := runCmd(t, src, t.TempDir(), "rm", "apps"); code != 0 || !gone(t, filepath.Join(filepath.Dir(src), "wt4")) || gone(t, src) {
+		t.Errorf("from source: exit %d: %s", code, errs)
+	}
+}
+
+func TestRmRefusesUntrackedWithShowUntrackedNo(t *testing.T) {
+	src, wt, _ := setupRepo(t)
+	testutil.Git(t, src, "config", "status.showUntrackedFiles", "no")
+	testutil.Write(t, wt, "notes.txt", "mine\n")
+	code, _, errs := runCmd(t, src, t.TempDir(), "rm", "feat")
+	if code != 1 || !strings.Contains(errs, "uncommitted changes") || gone(t, wt) {
+		t.Errorf("exit %d: %s", code, errs)
+	}
+}
