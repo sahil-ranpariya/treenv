@@ -2,6 +2,8 @@
 package names
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"regexp"
 	"strings"
 )
@@ -18,12 +20,15 @@ func BranchSlug(branch string) string {
 	return strings.Trim(dashes.ReplaceAllString(s, "-"), "-")
 }
 
-// ProjectName builds a Compose project name from the repo, worktree slug and optional folder.
-func ProjectName(repo, worktreeSlug, folder string) string {
+// ProjectName builds a Compose project name from the repo, worktree slug, optional folder and
+// the first 6 hex chars of sha256(commonDir), so two clones with the same names don't collide.
+func ProjectName(repo, worktreeSlug, folder, commonDir string) string {
 	parts := []string{repo, worktreeSlug}
 	if folder != "" {
 		parts = append(parts, strings.ReplaceAll(folder, "/", "-"))
 	}
+	sum := sha256.Sum256([]byte(commonDir))
+	parts = append(parts, hex.EncodeToString(sum[:3]))
 	s := strings.ToLower(strings.Join(parts, "-"))
 	s = dashes.ReplaceAllString(nonProject.ReplaceAllString(s, "-"), "-")
 	return strings.Trim(s, "-_")

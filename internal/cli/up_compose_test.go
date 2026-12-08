@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/sahil-ranpariya/treenv/internal/compose"
+	"github.com/sahil-ranpariya/treenv/internal/git"
+	"github.com/sahil-ranpariya/treenv/internal/names"
 	"github.com/sahil-ranpariya/treenv/internal/slots"
 	"github.com/sahil-ranpariya/treenv/internal/testutil"
 )
@@ -112,7 +114,8 @@ func TestUpNoDockerSkipsCompose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []slots.Project{{Name: "repo-feat-apps-api", Dir: "apps/api"}, {Name: "repo-feat", Dir: "."}}
+	common, _ := git.CommonDir(wt)
+	want := []slots.Project{{Name: names.ProjectName("repo", "feat", "apps/api", common), Dir: "apps/api"}, {Name: names.ProjectName("repo", "feat", "", common), Dir: "."}}
 	if _, e := r.Find(wt); e == nil || !reflect.DeepEqual(e.Projects, want) {
 		t.Errorf("entry: %+v", e)
 	}
@@ -136,7 +139,8 @@ func TestUpCopiesEnvBeforeComposeConfig(t *testing.T) {
 	testutil.Write(t, wt, "compose.yaml", "services: {}\n")
 	testutil.Commit(t, wt, "compose")
 	mustUp(t, wt, t.TempDir())
-	wantEnv(t, wt, ".env", map[string]string{"PORT": "3100", "COMPOSE_PROJECT_NAME": "repo-feat"})
+	common, _ := git.CommonDir(wt)
+	wantEnv(t, wt, ".env", map[string]string{"PORT": "3100", "COMPOSE_PROJECT_NAME": names.ProjectName("repo", "feat", "", common)})
 }
 
 // fakeDocker puts a sh `docker` on PATH that logs each call's arguments, one per line, then runs body.
@@ -190,8 +194,9 @@ func TestUpComposeDocker(t *testing.T) {
 
 	mustUp(t, wt, sd)
 	sep := compose.PathSeparator()
+	common, _ := git.CommonDir(wt)
 	wantEnv(t, wt, ".env", map[string]string{
-		"COMPOSE_PROJECT_NAME": "repo-feat",
+		"COMPOSE_PROJECT_NAME": names.ProjectName("repo", "feat", "", common),
 		"COMPOSE_FILE":         "compose.yaml" + sep + "compose.override.yaml" + sep + compose.OverrideFile,
 	})
 	override := readFile(t, wt, compose.OverrideFile)
@@ -224,5 +229,38 @@ func TestUpComposeDocker(t *testing.T) {
 	}
 	if st := testutil.Git(t, wt, "status", "--porcelain"); st != "" {
 		t.Errorf("git status not clean:\n%s", st)
+	}
+}
+
+// Renaming the branch or detaching HEAD must not orphan the worktree's containers and volumes.
+func TestUpKeepsProjectNamesAcrossBranchRename(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;; *" config "*) echo '{"services":{}}';; esac`)
+	src, wt, _ := setupRepo(t)
+	testutil.Write(t, src, "compose.yaml", "services: {}\n")
+	testutil.Commit(t, src, "compose")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	sd := t.TempDir()
+	mustUp(t, wt, sd)
+	name := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME")
+	testutil.Git(t, wt, "branch", "-m", "renamed")
+	mustUp(t, wt, sd)
+	testutil.Git(t, wt, "checkout", "--detach")
+	testutil.Write(t, wt, "apps/api/compose.yaml", "services: {}\n")
+	testutil.Commit(t, wt, "api compose")
+	mustUp(t, wt, sd)
+	if got := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME"); got != name {
+		t.Errorf("project renamed %q -> %q", name, got)
+	}
+	r, err := slots.Read(sd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	common, _ := git.CommonDir(wt)
+	want := []slots.Project{{Name: names.ProjectName("repo", "wt", "apps/api", common), Dir: "apps/api"}, {Name: name, Dir: "."}}
+	if _, e := r.Find(wt); e == nil || !reflect.DeepEqual(e.Projects, want) {
+		t.Errorf("entry projects %+v, want %+v", e, want)
 	}
 }

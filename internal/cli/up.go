@@ -73,7 +73,7 @@ func runUp(env Env, arg string) error {
 		return err
 	}
 
-	projects := composeProjects(tracked, git.RepoName(common), worktreeSlug(wt))
+	projects := composeProjects(tracked, common, worktreeSlug(wt))
 	available := sync.OnceValue(compose.Available) // Docker is looked up only when there is Compose work
 	published, composeBases, err := composePorts(env, src.Path, target, projects, available)
 	if err != nil {
@@ -92,6 +92,7 @@ func runUp(env Env, arg string) error {
 		fresh = e == nil
 		var err error
 		if slot, err = r.Allocate(target, common); err == nil {
+			keepProjectNames(projects, r.Slots[slot].Projects)
 			r.Slots[slot].Projects = projects
 		}
 		return err

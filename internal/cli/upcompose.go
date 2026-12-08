@@ -17,7 +17,7 @@ import (
 )
 
 // composeProjects names one Compose project per folder holding a tracked compose file.
-func composeProjects(tracked []string, repo, slug string) []slots.Project {
+func composeProjects(tracked []string, common, slug string) []slots.Project {
 	var out []slots.Project
 	seen := map[string]bool{}
 	for _, rel := range tracked {
@@ -30,9 +30,21 @@ func composeProjects(tracked []string, repo, slug string) []slots.Project {
 		if dir == "." {
 			folder = ""
 		}
-		out = append(out, slots.Project{Name: names.ProjectName(repo, slug, folder), Dir: dir})
+		out = append(out, slots.Project{Name: names.ProjectName(git.RepoName(common), slug, folder, common), Dir: dir})
 	}
 	return out
+}
+
+// keepProjectNames gives each project the name already stored for its folder, so a renamed
+// branch or a detached HEAD doesn't orphan the worktree's containers and volumes.
+func keepProjectNames(projects, stored []slots.Project) {
+	for i := range projects {
+		for _, s := range stored {
+			if s.Dir == projects[i].Dir {
+				projects[i].Name = s.Name
+			}
+		}
+	}
 }
 
 // composePorts checks Docker and reads each project's published ports, resolved with the source
