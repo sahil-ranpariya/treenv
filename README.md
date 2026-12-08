@@ -34,13 +34,48 @@ treenv init                # print hook snippets for the tools this repo uses
 
 ## Built to work with your tools
 
-treenv doesn't replace your worktree manager. It is the setup step any of them can call:
+treenv doesn't replace your worktree manager. It is the setup step any of them can call. `treenv init` prints the snippets below for the tools it finds in your repo (it never writes anything). With plain `git worktree add`, run `treenv up` inside the new worktree.
 
-- Claude Code (`WorktreeCreate` hook)
-- Cursor (`.cursor/worktrees.json`)
-- Codex (local environment setup)
-- worktrunk and gtr (post-create hooks)
-- plain `git worktree add`
+**Claude Code** (`.claude/settings.json`; the hook replaces Claude's own worktree creation; remove with `treenv rm <branch>`)
+
+```json
+{
+  "hooks": {
+    "WorktreeCreate": [
+      { "hooks": [{ "type": "command", "command": "treenv new --stdin-json" }] }
+    ]
+  }
+}
+```
+
+The hook prints the new worktree's path as its last line of stdout, which is what Claude Code reads. Command hooks time out after 600 seconds by default, enough for most installs; raise `timeout` on the hook if yours is slower.
+
+**Cursor** (`.cursor/worktrees.json`)
+
+```json
+{
+  "setup-worktree": ["treenv up"]
+}
+```
+
+**Codex** (unverified — check https://learn.chatgpt.com/docs/environments/local-environment: the docs name no config file, so paste this as the local environment's setup script in the Codex app settings)
+
+```
+treenv up
+```
+
+**worktrunk** (`.config/wt.toml`)
+
+```toml
+pre-start = "treenv up"
+```
+
+**gtr** (`.gtrconfig`; then run `git gtr trust`)
+
+```ini
+[hooks]
+    postCreate = treenv up
+```
 
 ## Design principles
 

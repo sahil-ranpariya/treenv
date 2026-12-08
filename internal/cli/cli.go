@@ -38,9 +38,10 @@ func Run(env Env, args []string) int {
 		return down(env, args[1:])
 	case "rm":
 		return rm(env, args[1:])
-	case "ls", "init":
-		fmt.Fprintf(env.Stderr, "treenv: %s: not implemented\n", args[0])
-		return 1
+	case "ls":
+		return ls(env, args[1:])
+	case "init":
+		return initCmd(env, args[1:])
 	}
 	fmt.Fprintf(env.Stderr, "treenv: unknown command %q\n%s", args[0], usage)
 	return 2
