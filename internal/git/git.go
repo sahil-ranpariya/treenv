@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -165,4 +166,78 @@ func IsTracked(dir, rel string) bool {
 func IsIgnored(dir, rel string) bool {
 	_, err := Run(dir, "check-ignore", "-q", "--", rel)
 	return err == nil
+}
+
+func refExists(dir, ref string) bool {
+	_, err := Run(dir, "show-ref", "--verify", "--quiet", ref)
+	return err == nil
+}
+
+// AddWorktree creates a worktree at path: an existing local branch is checked out,
+// a remote-only origin/<branch> is tracked, otherwise a new branch is cut from base (default HEAD).
+func AddWorktree(dir, path, branch, base string) error {
+	args := []string{"worktree", "add"}
+	switch {
+	case refExists(dir, "refs/heads/"+branch):
+		args = append(args, path, branch)
+	case refExists(dir, "refs/remotes/origin/"+branch):
+		args = append(args, "--track", "-b", branch, path, "origin/"+branch)
+	default:
+		if base == "" {
+			base = "HEAD"
+		}
+		args = append(args, "-b", branch, path, base)
+	}
+	_, err := Run(dir, args...)
+	return err
+}
+
+// RemoveWorktree runs `git worktree remove`; force also removes dirty or locked worktrees.
+func RemoveWorktree(dir, path string, force bool) error {
+	args := []string{"worktree", "remove"}
+	if force {
+		args = append(args, "--force")
+	}
+	_, err := Run(dir, append(args, path)...)
+	return err
+}
+
+// Dirty reports whether `git status --porcelain` is non-empty.
+func Dirty(dir string) (bool, error) {
+	out, err := Run(dir, "status", "--porcelain")
+	return out != "", err
+}
+
+// AddExclude appends the missing patterns to <CommonDir>/info/exclude, shared by all worktrees.
+func AddExclude(dir string, patterns ...string) error {
+	common, err := CommonDir(dir)
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(common, "info", "exclude")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	old, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	have := map[string]bool{}
+	for _, l := range strings.Split(string(old), "\n") {
+		have[strings.TrimRight(l, "\r")] = true
+	}
+	var add strings.Builder
+	for _, p := range patterns {
+		if !have[p] {
+			have[p] = true
+			add.WriteString(p + "\n")
+		}
+	}
+	if add.Len() == 0 {
+		return nil
+	}
+	if len(old) > 0 && old[len(old)-1] != '\n' {
+		return os.WriteFile(file, append(old, []byte("\n"+add.String())...), 0o644)
+	}
+	return os.WriteFile(file, append(old, add.String()...), 0o644)
 }
