@@ -393,3 +393,20 @@ func TestUpCommittedEnvrcWarning(t *testing.T) {
 	}
 	wantEnv(t, wt, ".envrc.local", map[string]string{"API_PORT": "8100"})
 }
+
+// A tracked env file outside a sparse-checkout cone is absent from disk; up must skip it.
+func TestUpSkipsTrackedEnvMissingFromWorktree(t *testing.T) {
+	src, wt, _ := setupRepo(t)
+	testutil.Write(t, src, "apps/api/.env.staging", "API_PORT=8000\n")
+	testutil.Commit(t, src, "api env")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	testutil.Git(t, wt, "update-index", "--skip-worktree", "apps/api/.env.staging")
+	if err := os.RemoveAll(filepath.Join(wt, "apps", "api")); err != nil {
+		t.Fatal(err)
+	}
+	mustUp(t, wt, t.TempDir())
+	if exists(t, wt, "apps/api/.env.staging.local") {
+		t.Error("wrote overrides for a tracked file that isn't checked out")
+	}
+	wantEnv(t, wt, ".env", map[string]string{"PORT": "3100"})
+}

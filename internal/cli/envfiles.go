@@ -151,6 +151,10 @@ func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) 
 		}
 		write := rel
 		if i < len(tracked) {
+			// Not checked out here (e.g. outside a sparse-checkout cone): nothing to override.
+			if _, err := os.Lstat(filepath.Join(target, filepath.FromSlash(rel))); errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 			if strings.HasSuffix(rel, ".local") {
 				warnings = append(warnings, rel+" is committed and already a .local file; skipping its overrides")
 				continue
