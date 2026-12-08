@@ -359,3 +359,24 @@ func TestWorktreeSlug(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+func TestFolderExists(t *testing.T) {
+	dir := t.TempDir()
+	if !folderExists(dir) || folderExists(filepath.Join(dir, "gone")) {
+		t.Error("existing folder must exist, missing one must not")
+	}
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return // permission bits don't block root or Windows
+	}
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o755)
+	if !folderExists(locked) {
+		t.Error("a folder that can't be stat'ed (EACCES) must not count as gone")
+	}
+}

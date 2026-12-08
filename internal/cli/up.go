@@ -84,7 +84,7 @@ func runUp(env Env, arg string) error {
 	var fresh bool // first up for this worktree
 	var stale map[int]*slots.Entry
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
-		stale = r.Stale(func(p string) bool { _, err := os.Stat(p); return err == nil })
+		stale = r.Stale(folderExists)
 		for s := range stale {
 			r.Release(s)
 		}
@@ -137,6 +137,13 @@ func runUp(env Env, arg string) error {
 	}
 	runInstall(env, target, cfg, tracked)
 	return nil
+}
+
+// folderExists reports whether path may still exist. Only a missing folder frees a slot;
+// any other Stat error (e.g. permission denied) keeps it.
+func folderExists(path string) bool {
+	_, err := os.Stat(path)
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 // warnBusyPorts warns about assigned ports something already listens on. treenv never kills it.
