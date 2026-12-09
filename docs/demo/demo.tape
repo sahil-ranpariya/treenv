@@ -14,7 +14,7 @@ Require treenv
 
 Set Shell "bash"
 Set FontSize 15
-Set Width 1300
+Set Width 1380
 Set Height 540
 Set Padding 20
 Set WindowBar Colorful
