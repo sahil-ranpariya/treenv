@@ -1,6 +1,6 @@
 # treenv v1 design
 
-Status: implemented; first release (v0.1.0) in progress.
+Status: implemented; released as v0.1.0.
 
 ## Why
 
