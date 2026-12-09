@@ -127,9 +127,15 @@ Type `clear; c "treenv down [path]" "Pause a worktree: stops its containers but 
 Wait
 Show
 Sleep 2.5s
+Type `docker ps --format "table {{.Names}}\t{{.Status}}"` Sleep 300ms Enter
+Wait
+Sleep 1.5s
 Type "treenv down ../myapp.treenv/feature-login" Sleep 300ms Enter
 Wait
-Sleep 3.5s
+Sleep 1s
+Type `docker ps --format "table {{.Names}}\t{{.Status}}"` Sleep 300ms Enter
+Wait
+Sleep 3s
 
 # 9. rm, and its safety checks.
 Hide
@@ -140,7 +146,10 @@ Show
 Sleep 2.5s
 Type "treenv rm feature/login" Sleep 300ms Enter
 Wait
-Sleep 1.5s
+Sleep 1s
+Type `git branch --list "feature/*"` Sleep 300ms Enter
+Wait
+Sleep 2s
 Type "treenv rm main" Sleep 300ms Enter
 Wait
 Sleep 2s
