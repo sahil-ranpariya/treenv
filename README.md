@@ -2,7 +2,7 @@
 
 Give every git worktree its own runtime.
 
-> **Status: pre-release.** treenv works today when built from source (`go install …@latest` or `go build`), but it isn't tagged or released yet, so there are no binaries, Homebrew or Scoop packages. Expect rough edges and please report them.
+> **Status: v0.1.0, first release.** Expect rough edges and please report them. Binaries are on [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases); there are no Homebrew or Scoop packages yet.
 
 ## The problem
 
@@ -132,7 +132,7 @@ pre-start = "treenv up"
 
 ## Install
 
-Today, build from source with Go 1.24 or newer:
+With Go 1.24 or newer:
 
 ```sh
 go install github.com/sahil-ranpariya/treenv/cmd/treenv@latest
@@ -140,9 +140,9 @@ go install github.com/sahil-ranpariya/treenv/cmd/treenv@latest
 
 Or clone the repo and run `go build ./cmd/treenv`.
 
-After the first release (v0.1.0), you can also download an archive for macOS, Linux or Windows from [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases). Homebrew and Scoop packages aren't planned yet.
+Or download an archive for macOS, Linux or Windows from [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases) and put `treenv` on your PATH. Homebrew and Scoop packages aren't planned yet.
 
-The released binaries won't be signed or notarized at first. If macOS blocks one, allow it in System Settings > Privacy & Security, or run `xattr -dr com.apple.quarantine /path/to/treenv`.
+The released binaries aren't signed or notarized. If macOS blocks one, allow it in System Settings > Privacy & Security, or run `xattr -dr com.apple.quarantine /path/to/treenv`.
 
 ## Design
 
