@@ -140,20 +140,9 @@ go install github.com/sahil-ranpariya/treenv/cmd/treenv@latest
 
 Or clone the repo and run `go build ./cmd/treenv`.
 
-After the first release (v0.1.0), these will also work:
+After the first release (v0.1.0), you can also download an archive for macOS, Linux or Windows from [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases). Homebrew and Scoop packages aren't planned yet.
 
-```sh
-# Homebrew (macOS)
-brew install sahil-ranpariya/tap/treenv
-
-# Scoop (Windows)
-scoop bucket add sahil-ranpariya https://github.com/sahil-ranpariya/scoop-bucket
-scoop install treenv
-```
-
-Linux and other platforms: download an archive from [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases).
-
-The released binaries won't be signed or notarized at first. If macOS blocks it, allow it in System Settings > Privacy & Security, or run `xattr -dr com.apple.quarantine "$(brew --prefix)/bin/treenv"`.
+The released binaries won't be signed or notarized at first. If macOS blocks one, allow it in System Settings > Privacy & Security, or run `xattr -dr com.apple.quarantine /path/to/treenv`.
 
 ## Design
 
