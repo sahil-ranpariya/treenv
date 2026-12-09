@@ -56,7 +56,7 @@ AI coding tools (Claude Code, Cursor, Codex) and worktree managers (worktrunk, g
 | Topic | Decision |
 |---|---|
 | Name | `treenv`, with optional repo config in `.treenv.toml` |
-| Language and distribution | Go. goreleaser publishes GitHub Releases; `go install` also works. A Homebrew tap and a Scoop bucket are deferred until users ask |
+| Language and distribution | Go. goreleaser publishes GitHub Releases and a Homebrew tap formula; an npm package bundles the binaries; `go install` also works. Scoop, winget and notarized binaries are deferred until users ask |
 | Plug-in point | `up` and `down` work on any worktree; `new` is a convenience |
 | Worktree location | A sibling folder: `<parent>/<repo>.treenv/<branch-slug>` (`feature/login` becomes `feature-login`) |
 | How values reach the app | Written into the worktree's env files. Existing keys are rewritten in place; missing keys go in a marked `# >>> treenv` … `# <<< treenv` block |
