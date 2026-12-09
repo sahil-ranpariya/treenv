@@ -9,12 +9,15 @@ Require docker
 Require treenv
 
 Set Shell "bash"
-Set FontSize 16
-Set Width 1400
-Set Height 760
+Set FontSize 15
+Set Width 1520
+Set Height 820
 Set Padding 24
 Set Theme "GitHub Dark"
 Set TypingSpeed 35ms
+# Wait for the next prompt instead of guessing how long a command takes.
+Set WaitPattern /\$\s*$/
+Set WaitTimeout 60s
 
 # A throwaway repo: a gitignored .env and a Compose file with a hard-coded host port.
 Hide
@@ -27,16 +30,21 @@ Sleep 500ms
 Show
 
 Type "cat .env" Sleep 300ms Enter
+Wait
 Sleep 1.5s
 
 Type "treenv new feature/login" Sleep 300ms Enter
-Sleep 3s
+Wait
+Sleep 2s
 
 Type "treenv new feature/search" Sleep 300ms Enter
-Sleep 3s
+Wait
+Sleep 2s
 
 Type "treenv ls" Sleep 300ms Enter
+Wait
 Sleep 3.5s
 
 Type "cat ../myapp.treenv/feature-login/.env" Sleep 300ms Enter
+Wait
 Sleep 5s

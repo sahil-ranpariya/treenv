@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="treenv new creates two worktrees on ports 3100 and 3200 with their own Postgres ports, then treenv ls lists them" width="900">
+  <img src="docs/assets/demo.gif" alt="treenv new creates two worktrees on ports 3100 and 3200 with their own Postgres ports, then treenv ls lists them">
 </p>
 
 ## Why treenv
