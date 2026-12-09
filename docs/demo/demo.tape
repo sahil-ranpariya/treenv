@@ -14,9 +14,10 @@ Require treenv
 
 Set Shell "bash"
 Set FontSize 15
-Set Width 1520
-Set Height 820
-Set Padding 24
+Set Width 1300
+Set Height 540
+Set Padding 20
+Set WindowBar Colorful
 Set Framerate 24
 Set Theme "GitHub Dark"
 Set TypingSpeed 30ms
@@ -27,7 +28,7 @@ Set WaitTimeout 120s
 # Setup (not recorded): a repo with a gitignored .env, Postgres in Compose on a hard-coded 5432, and Claude Code config.
 Hide
 Type `export PS1='\[\e[32m\]\W\[\e[0m\] $ '` Enter
-Type `c() { printf '\n\e[1;36m▶ %s\e[0m\n\e[90m  %s\e[0m\n\n' "$1" "$2"; }` Enter
+Type `c() { printf '\n\e[1;96m▶ %s\e[0m\n\e[38;5;250m  %s\e[0m\n\n' "$1" "$2"; }` Enter
 Type `docker pull -q postgres:16-alpine >/dev/null` Enter
 Wait
 Type `rm -rf /tmp/d && mkdir -p /tmp/d && cd /tmp/d && git init -q -b main myapp && cd myapp && mkdir .claude` Enter
@@ -61,14 +62,14 @@ Sleep 4.5s
 
 # 3. new
 Hide
-Type `clear; c "treenv new <branch>" "Start a task in its own worktree: copies .env, shifts its ports (+100 per slot), own Compose project, installs deps."` Enter
+Type `clear; c "treenv new <branch>" "Start a task in its own worktree: copies .env, shifts ports (+100 per slot), own Compose project, installs deps."` Enter
 Wait
 Show
 Sleep 2.5s
-Type "treenv new feature/login" Sleep 300ms Enter
+Type "treenv new feat/login" Sleep 300ms Enter
 Wait
 Sleep 2s
-Type "treenv new feature/search" Sleep 300ms Enter
+Type "treenv new feat/search" Sleep 300ms Enter
 Wait
 Sleep 3.5s
 
@@ -88,7 +89,7 @@ Type `clear; c "Work in it as usual" "Its .env and plain docker compose already 
 Wait
 Show
 Sleep 2.5s
-Type "cd ../myapp.treenv/feature-login && cat .env" Sleep 300ms Enter
+Type "cd ../myapp.treenv/feat-login && cat .env" Sleep 300ms Enter
 Wait
 Sleep 2.5s
 Type "docker compose up -d" Sleep 300ms Enter
@@ -117,7 +118,7 @@ Type `clear; c "treenv new --stdin-json" "What Claude Code's WorktreeCreate hook
 Wait
 Show
 Sleep 2.5s
-Type `echo '{"name": "agent/fix-typo"}' | treenv new --stdin-json` Sleep 300ms Enter
+Type `echo '{"name": "agent/typo"}' | treenv new --stdin-json` Sleep 300ms Enter
 Wait
 Sleep 3.5s
 
@@ -130,7 +131,7 @@ Sleep 2.5s
 Type `docker ps --format "table {{.Names}}\t{{.Status}}"` Sleep 300ms Enter
 Wait
 Sleep 1.5s
-Type "treenv down ../myapp.treenv/feature-login" Sleep 300ms Enter
+Type "treenv down ../myapp.treenv/feat-login" Sleep 300ms Enter
 Wait
 Sleep 1s
 Type `docker ps --format "table {{.Names}}\t{{.Status}}"` Sleep 300ms Enter
@@ -139,21 +140,21 @@ Sleep 3s
 
 # 9. rm, and its safety checks.
 Hide
-Type `echo wip > ../myapp.treenv/feature-search/notes.md` Enter
-Type `clear; c "treenv rm <branch>" "Done with a task? Removes the worktree through git, deletes its volumes, frees its slot. The branch is kept."` Enter
+Type `echo wip > ../myapp.treenv/feat-search/notes.md` Enter
+Type `clear; c "treenv rm <branch>" "Done with a task? Removes the worktree through git, deletes its volumes, frees its slot; keeps the branch."` Enter
 Wait
 Show
 Sleep 2.5s
-Type "treenv rm feature/login" Sleep 300ms Enter
+Type "treenv rm feat/login" Sleep 300ms Enter
 Wait
 Sleep 1s
-Type `git branch --list "feature/*"` Sleep 300ms Enter
+Type `git branch --list "feat/*"` Sleep 300ms Enter
 Wait
 Sleep 2s
 Type "treenv rm main" Sleep 300ms Enter
 Wait
 Sleep 2s
-Type "treenv rm feature/search" Sleep 300ms Enter
+Type "treenv rm feat/search" Sleep 300ms Enter
 Wait
 Sleep 3s
 Type "treenv ls" Sleep 300ms Enter

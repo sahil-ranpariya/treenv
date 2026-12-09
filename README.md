@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Terminal demo: treenv init prints the Claude Code hook; treenv new creates feature/login and feature/search on ports 3100 and 3200 with their own Postgres; treenv ls lists them; docker compose in a worktree publishes Postgres on 5532; treenv up sets up a plain git worktree; new --stdin-json acts as the Claude Code hook; treenv down stops containers; treenv rm removes a worktree and refuses the main checkout and uncommitted work.">
+  <img src="docs/assets/demo.gif" alt="Terminal demo: treenv init prints the Claude Code hook; treenv new creates feat/login and feat/search on ports 3100 and 3200 with their own Postgres; treenv ls lists them; docker compose in a worktree publishes Postgres on 5532; treenv up sets up a plain git worktree; new --stdin-json acts as the Claude Code hook; treenv down stops containers; treenv rm removes a worktree and refuses the main checkout and uncommitted work.">
   <br>
   <sub>A real run, recorded in CI from <a href="docs/demo/demo.tape"><code>docs/demo/demo.tape</code></a>:
   <code>init</code> → <code>new</code> → <code>ls</code> → <code>docker compose up</code> in a worktree → <code>up</code> → <code>new --stdin-json</code> → <code>down</code> → <code>rm</code></sub>
