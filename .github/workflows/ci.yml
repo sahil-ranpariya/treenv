@@ -16,6 +16,9 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      # npm launcher: exit codes and signal forwarding (POSIX only).
+      - if: runner.os != 'Windows'
+        run: node --test npm/test/launcher.test.js
       # Show whether the Docker tests actually ran (they skip silently without Docker).
       - if: runner.os == 'Linux'
         run: docker compose version && go test -v -count=1 -run 'Docker' ./internal/...
