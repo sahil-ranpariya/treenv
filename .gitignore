@@ -8,3 +8,7 @@ coverage.out
 .pytest_cache/
 *.egg-info/
 __pycache__/
+
+# npm package: filled in by npm/pack.sh at publish time
+/npm/native/
+/npm/LICENSE

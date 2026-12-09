@@ -18,3 +18,19 @@ archives:
 
 checksum:
   name_template: checksums.txt
+
+# Formula (not a cask): casks are quarantined by macOS, which blocks our unsigned binary.
+# shortcut: `brews` is deprecated in goreleaser, move to a notarized cask or a source formula before goreleaser v3.
+brews:
+  - repository:
+      owner: sahil-ranpariya
+      name: homebrew-tap
+      git:
+        url: git@github.com:sahil-ranpariya/homebrew-tap.git
+        private_key: "{{ .Env.TAP_DEPLOY_KEY }}"
+    directory: Formula
+    homepage: https://github.com/sahil-ranpariya/treenv
+    description: Per-worktree ports, env files, Docker Compose and dependencies for git worktrees
+    license: MIT
+    test: |
+      system "#{bin}/treenv", "--version"

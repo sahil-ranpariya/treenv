@@ -132,15 +132,15 @@ pre-start = "treenv up"
 
 ## Install
 
-With Go 1.24 or newer:
-
 ```sh
-go install github.com/sahil-ranpariya/treenv/cmd/treenv@latest
+brew install sahil-ranpariya/tap/treenv   # macOS and Linux
+npm install -g treenv                     # macOS, Linux and Windows (Node 18+)
 ```
 
-Or clone the repo and run `go build ./cmd/treenv`.
+Other ways:
 
-Or download an archive for macOS, Linux or Windows from [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases) and put `treenv` on your PATH. Homebrew and Scoop packages aren't planned yet.
+- With Go 1.24 or newer: `go install github.com/sahil-ranpariya/treenv/cmd/treenv@latest`, or clone the repo and run `go build ./cmd/treenv`.
+- Download an archive for macOS, Linux or Windows from [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases) and put `treenv` on your PATH.
 
 The released binaries aren't signed or notarized. If macOS blocks one, allow it in System Settings > Privacy & Security, or run `xattr -dr com.apple.quarantine /path/to/treenv`.
 
