@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#see-it-in-action">Demos</a> ·
   <a href="#hooks-for-your-tools">Hooks</a> ·
   <a href="#ai-prompts">AI prompts</a> ·
   <a href="#configuration">Config</a> ·
@@ -19,10 +20,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Terminal demo: treenv init prints the Claude Code hook; treenv new creates feat/login and feat/search on ports 3100 and 3200 with their own Postgres; treenv ls lists them; docker compose in a worktree publishes Postgres on 5532; treenv up sets up a plain git worktree; new --stdin-json acts as the Claude Code hook; treenv down stops containers; treenv rm removes a worktree and refuses the main checkout and uncommitted work.">
+  <img src="docs/assets/hero.gif" alt="treenv new creates feat/login and feat/search; the same app then runs in all three folders at once, answering on ports 3000, 3100 and 3200">
   <br>
-  <sub>A real run, recorded in CI from <a href="docs/demo/demo.tape"><code>docs/demo/demo.tape</code></a>:
-  <code>init</code> → <code>new</code> → <code>ls</code> → <code>docker compose up</code> in a worktree → <code>up</code> → <code>new --stdin-json</code> → <code>down</code> → <code>rm</code></sub>
+  <sub>One app, three branches, running at the same time. Every demo here is a real run, recorded in CI from <a href="docs/demo"><code>docs/demo</code></a>.</sub>
 </p>
 
 ## Why treenv
@@ -108,6 +108,26 @@ $ treenv rm feature/login     # stops its containers, removes the worktree, dele
 
 Already have worktrees, or does another tool create them? Run **`treenv up`** inside any worktree instead of `treenv new`. It's safe to run again at any time.
 
+## See it in action
+
+### A database per worktree
+
+Each worktree gets its own Compose project and host ports, so plain `docker compose up` works in all of them at once. `treenv down` stops a worktree's containers and keeps its data.
+
+<img src="docs/assets/compose.gif" alt="docker compose up in the main checkout and in feat/login runs two Postgres containers on 5432 and 5532; treenv down then stops the worktree's one">
+
+### Hooked into your AI coding tool
+
+`treenv init` prints the hook for the tools it finds. Claude Code's hook runs `treenv new --stdin-json`; Cursor, worktrunk, gtr or a plain `git worktree add` run `treenv up`. [Set up the hooks](#hooks-for-your-tools).
+
+<img src="docs/assets/agents.gif" alt="treenv init prints the Claude Code hook; the hook's treenv new --stdin-json prints the new worktree's path last; treenv up sets up a worktree made with git worktree add">
+
+### Clean up without losing work
+
+`treenv rm` removes a finished worktree, deletes its volumes and frees its slot. It refuses your main checkout and any worktree with uncommitted changes.
+
+<img src="docs/assets/cleanup.gif" alt="treenv rm removes feat/login, then refuses feat/search because it has uncommitted changes and refuses main because it is the source worktree">
+
 ## How it works
 
 ```mermaid
@@ -122,7 +142,8 @@ flowchart LR
 - **The source worktree** supplies the env files and base ports, and keeps slot 0. It's the worktree on your default branch (`origin/HEAD`, else `main` or `master`), or else the first non-bare one. `treenv up` there only installs dependencies.
 - **Slots** are numbered per machine. Slot *n* shifts every port treenv owns by *n* × 100. A worktree keeps its slot until `treenv rm` or until its folder is deleted, so its ports never change while it exists.
 
-What `treenv up` does, in order:
+<details>
+<summary><b>What <code>treenv up</code> does, step by step</b></summary>
 
 1. **Copies env files.** Every gitignored `.env`, `.env.*` and `.envrc` in the source worktree, at any depth (each app of a monorepo too), is copied to the same place if it's missing here. Templates (`.example`, `.sample`, `.template`, `.dist`) are skipped.
 2. **Reads Compose ports.** For every tracked `compose.y(a)ml` or `docker-compose.y(a)ml`, it asks Docker for the published ports.
@@ -146,6 +167,8 @@ What `treenv up` does, in order:
    | `composer.lock` | `composer install` |
 
    Go and Cargo are skipped because their caches are already shared.
+
+</details>
 
 ## Use it with your AI coding tool
 

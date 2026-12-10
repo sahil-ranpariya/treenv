@@ -2,27 +2,155 @@
   <img src="https://raw.githubusercontent.com/sahil-ranpariya/treenv/main/docs/assets/banner.svg" alt="treenv: give every git worktree its own runtime" width="820">
 </p>
 
-# treenv
+<p align="center">
+  <a href="https://www.npmjs.com/package/treenv"><img src="https://img.shields.io/npm/v/treenv?label=npm" alt="npm version"></a>
+  <a href="https://github.com/sahil-ranpariya/treenv/actions/workflows/ci.yml"><img src="https://github.com/sahil-ranpariya/treenv/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/sahil-ranpariya/treenv/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/treenv" alt="MIT license"></a>
+</p>
 
-Git worktrees isolate your code, not what it runs on. `treenv` gives every worktree its own **ports**, **`.env` files**, **Docker Compose project** and **installed dependencies**, so several branches or AI agents can run side by side. Ports hard-coded in your source code aren't shifted, and a Compose folder whose `.env` is committed skips Compose isolation: see [which ports treenv owns](https://github.com/sahil-ranpariya/treenv#which-ports-treenv-owns) and [troubleshooting](https://github.com/sahil-ranpariya/treenv#troubleshooting).
+**Run every branch of your app at the same time.** Git worktrees isolate your code, but not what it runs on: every checkout wants port 3000, the same Docker database, and a `.env` that git never copied. `treenv` gives each worktree its own **ports**, **env files**, **Docker Compose project** and **installed dependencies**, so several branches, or several AI coding agents, run side by side without colliding.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/sahil-ranpariya/treenv/main/docs/assets/hero.gif" alt="treenv new creates feat/login and feat/search; the same app then runs in all three folders at once, answering on ports 3000, 3100 and 3200">
+</p>
+
+## What you get
+
+| | `main` (your checkout) | `feature/login` | `feature/search` |
+|---|---|---|---|
+| `.env` | yours | copied | copied |
+| `PORT` | 3000 | **3100** | **3200** |
+| Postgres (Compose) | 5432 | **5532**, own volume | **5632**, own volume |
+| `DATABASE_URL` | `…localhost:5432/app` | `…localhost:5532/app` | `…localhost:5632/app` |
+| `node_modules` & co. | installed | installed | installed |
+
+- **No config needed** for the common case. An optional `.treenv.toml` covers the rest.
+- **Works with your tools:** Claude Code, Cursor, Codex, worktrunk, gtr or plain `git worktree add`.
+- **Safe by default:** never edits a committed file, never deletes files itself, never kills a process.
+- **One native binary** for macOS, Linux and Windows (x64 and arm64).
+
+## Install
 
 ```sh
 npm install -g treenv
+treenv --version
 ```
+
+You need **git 2.31+**. **Docker Compose 2.24+** is needed only if your repo has a compose file; without it, treenv skips Compose isolation with a warning and does everything else. Not using npm? `brew install sahil-ranpariya/tap/treenv` installs the same binary.
+
+## Quick start
+
+**1. Create a worktree** from your main checkout:
 
 ```console
 $ cd ~/code/myapp
-$ treenv new feature/login     # worktree in ../myapp.treenv/feature-login; ports +100 per slot (slot 1: +100, slot 2: +200)
-$ treenv ls                    # every worktree with its slot and ports
-$ treenv rm feature/login      # stop containers, remove the worktree, delete its Docker volumes, free the slot
+$ treenv new feature/login
+slot 1 (+100)
+.env DB_PORT=5532
+.env PORT=3100
+/home/you/code/myapp.treenv/feature-login
 ```
 
-`treenv rm` deletes the worktree's Compose volumes (its databases) without asking, once git has removed the worktree. Back up any data you need first.
+treenv creates the worktree next to your repo, copies your gitignored env files, gives it a free **slot** (slot *n* shifts its ports by *n* × 100) and installs dependencies from your lockfiles. The last line is always the new path.
 
-Already have a worktree? Run `treenv up` inside it.
+**2. Work in it as usual.** Its env files already point at its own ports:
 
-This package bundles the native binaries for macOS, Linux and Windows (x64 and arm64) behind a small Node launcher. It has no dependencies and no install scripts.
+```console
+$ cd ../myapp.treenv/feature-login
+$ cat .env
+PORT=3100
+DB_PORT=5532
+DATABASE_URL=postgres://app:app@localhost:5532/app
+STRIPE_KEY=sk_test_123
+$ npm run dev        # listens on 3100 while main keeps 3000
+```
 
-**Docs:** [Quick start](https://github.com/sahil-ranpariya/treenv#quick-start) · [Hooks for Claude Code, Cursor, Codex](https://github.com/sahil-ranpariya/treenv#hooks-for-your-tools) · [AI prompts](https://github.com/sahil-ranpariya/treenv#ai-prompts) · [Configuration](https://github.com/sahil-ranpariya/treenv#configuration) · [Troubleshooting](https://github.com/sahil-ranpariya/treenv#troubleshooting)
+`git status` stays clean: the files treenv creates are hidden through `.git/info/exclude`.
 
-MIT licensed. Source and issues: https://github.com/sahil-ranpariya/treenv
+**3. See every worktree, and clean up when you're done:**
+
+```console
+$ treenv ls
+/home/you/code/myapp                        main            source  -                                  -
+/home/you/code/myapp.treenv/feature-login   feature/login   slot 1  .env DB_PORT=5532, .env PORT=3100  -
+/home/you/code/myapp.treenv/feature-search  feature/search  slot 2  .env DB_PORT=5632, .env PORT=3200  -
+
+$ treenv rm feature/login
+```
+
+`treenv rm` stops the worktree's containers, removes it with `git worktree remove`, then deletes its Compose volumes (its database data) and frees its slot. It keeps the branch, and refuses your main checkout or a worktree with uncommitted changes.
+
+Already have a worktree, or another tool made it? Run **`treenv up`** inside it. It's safe to run again at any time.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `treenv new <branch> [--base <ref>]` | Creates a worktree in `../<repo>.treenv/<branch-slug>` and sets it up. Uses the local branch if it exists, else tracks `origin/<branch>`, else creates it from `--base` (default `HEAD`). |
+| `treenv up [path]` | Sets up an existing worktree, however it was created. |
+| `treenv down [path]` | Stops the worktree's Compose containers. Keeps its volumes, slot and env files. |
+| `treenv rm [--force] <branch\|path>` | Stops containers, removes the worktree, deletes its volumes, frees its slot. `--force` removes it even with uncommitted changes. |
+| `treenv ls` | Lists this repo's worktrees with their slots, ports and Compose projects. |
+| `treenv init` | Prints the hook config for the tools it finds in your repo. Writes nothing. |
+
+## A database per worktree
+
+If your repo has a compose file, each worktree gets its own Compose project and shifted host ports. Plain `docker compose up` then works in every worktree at once, each with its own containers and data. `treenv down` pauses a worktree and keeps its data.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/sahil-ranpariya/treenv/main/docs/assets/compose.gif" alt="docker compose up in the main checkout and in feat/login runs two Postgres containers on 5432 and 5532; treenv down then stops the worktree's one">
+</p>
+
+## Use it with AI coding agents
+
+Run `treenv init` in your repo to print the hook for each tool it detects. For Claude Code, add this to `.claude/settings.json`, and every worktree Claude creates comes from `treenv new`, with its own ports:
+
+```json
+{
+  "hooks": {
+    "WorktreeCreate": [
+      { "hooks": [{ "type": "command", "command": "treenv new --stdin-json" }] }
+    ]
+  }
+}
+```
+
+Cursor, Codex, worktrunk and gtr hooks run `treenv up` instead. All snippets, plus copy-paste prompts that let your agent set up and manage treenv for you, are in the [full README](https://github.com/sahil-ranpariya/treenv#use-it-with-your-ai-coding-tool).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/sahil-ranpariya/treenv/main/docs/assets/agents.gif" alt="treenv init prints the Claude Code hook; the hook's treenv new --stdin-json prints the new worktree's path last; treenv up sets up a worktree made with git worktree add">
+</p>
+
+## Which ports it changes
+
+treenv only shifts ports it can prove are local:
+
+- `PORT` and `*_PORT` keys, unless the matching `*_HOST` points somewhere else;
+- published host ports in your tracked compose files;
+- `localhost` URLs on those ports, such as `DATABASE_URL`;
+- any key you list in `.treenv.toml`.
+
+Remote services (`SMTP_HOST=smtp.sendgrid.net`) are left alone. A committed env file is never edited: its overrides go in a `.local` sibling (`.env.development.local`). Ports hard-coded in your source code can't be seen, so move them to an env file.
+
+## Configuration
+
+Optional. Commit a `.treenv.toml` at the repo root:
+
+```toml
+[ports]
+extra_keys = ["VITE_HMR"]   # also shift these keys
+skip_keys  = ["DB_PORT"]    # never shift these keys
+
+[install]
+commands = [["pnpm", "install"]]   # replaces lockfile detection; [] turns installs off
+```
+
+## About this package
+
+This package bundles the native treenv binaries for macOS, Linux and Windows (x64 and arm64), taken from the [GitHub release](https://github.com/sahil-ranpariya/treenv/releases) and checked against its checksums, behind a small Node 18+ launcher. It has no dependencies and no install scripts.
+
+## Learn more
+
+[How it works](https://github.com/sahil-ranpariya/treenv#how-it-works) · [Hooks for every tool](https://github.com/sahil-ranpariya/treenv#hooks-for-your-tools) · [AI prompts](https://github.com/sahil-ranpariya/treenv#ai-prompts) · [Troubleshooting](https://github.com/sahil-ranpariya/treenv#troubleshooting) · [Report an issue](https://github.com/sahil-ranpariya/treenv/issues)
+
+MIT licensed.
