@@ -560,6 +560,8 @@ treenv runs on branches you didn't write: a pull request you check out, or a wor
 - **Your secrets stay out of git.** Copied env files are hidden from `git status`; if a branch's `.gitignore` would show one, treenv doesn't copy it. treenv never writes through a symlink, never writes a tracked file, and refuses names that could add lines to `.git/info/exclude`.
 - **`rm` deletes data, by design.** It deletes the worktree's Compose volumes and, through `git worktree remove`, its ignored files (an edited `.env`, a local SQLite database). It keeps a volume with a custom `name:` or `external: true`, since every worktree shares those.
 
+Found a vulnerability? Report it privately through [GitHub's security advisories](https://github.com/sahil-ranpariya/treenv/security/advisories/new), not in a public issue.
+
 ## Uninstall
 
 ```sh
