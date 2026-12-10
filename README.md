@@ -169,7 +169,7 @@ The hook replaces Claude Code's own worktree creation. treenv creates the worktr
 ```
 
 Command hooks time out after 600 seconds by default, which is enough for most installs; raise `timeout` on the hook if yours is slower.
-treenv ships no `WorktreeRemove` snippet. Remove worktrees with `treenv rm <branch>` so their volumes are deleted too. If Claude Code removes one itself, the next `treenv up` or `treenv new` in another worktree frees its slot and stops its containers, keeping its volumes (`treenv up` in the main checkout skips this cleanup).
+treenv ships no `WorktreeRemove` snippet. Remove worktrees with `treenv rm <branch>` so their volumes are deleted too. If Claude Code removes one itself, the next `treenv up` or `treenv new` in another worktree frees its slot and, if Docker is available then, stops its containers, keeping its volumes (`treenv up` in the main checkout skips this cleanup). Without Docker the containers keep running and may hold the freed slot's ports: list them with `docker ps --filter label=com.docker.compose.project` and stop leftovers with `docker compose -p <project> down`.
 
 </details>
 
@@ -243,6 +243,7 @@ Set up treenv (https://github.com/sahil-ranpariya/treenv) for this repository.
    .cursor/worktrees.json). Merge it with what is already there; don't overwrite other settings.
 4. Show me the diff and explain in two sentences what happens the next time a worktree is created.
    Don't commit.
+Never use --force without asking me, never delete worktree folders by hand, never kill processes.
 ```
 
 </details>
@@ -257,6 +258,7 @@ Run `treenv new <branch>` from the main checkout. The last line it prints is the
 the lines before it are the slot and the ports it assigned. Tell me the path, the slot and each
 port as a list. From now on, work only inside that path, and run dev servers and
 `docker compose` from there so they use its own ports and containers.
+Never use --force without asking me, never delete worktree folders by hand, never kill processes.
 ```
 
 </details>
@@ -268,6 +270,7 @@ port as a list. From now on, work only inside that path, and run dev servers and
 Run `treenv ls` and show the result as a table with the columns Worktree, Branch, Slot, Ports and
 Compose projects. The source worktree shows as "source". Point out any worktree whose slot column
 is "-" (not set up by treenv yet) and offer to run `treenv up <path>` for it.
+Never use --force without asking me, never delete worktree folders by hand, never kill processes.
 ```
 
 </details>
@@ -280,6 +283,7 @@ Stop the Docker Compose services of the worktree at <path> with `treenv down <pa
 Keep its data: don't run `docker compose down -v` and don't delete volumes.
 If treenv warns that a port is still in use, tell me which process holds it (read-only checks
 such as `lsof -i :<port>` or `ss -ltnp`), but don't kill anything.
+Never use --force without asking me and never delete worktree folders by hand.
 ```
 
 </details>
@@ -293,7 +297,7 @@ If treenv refuses because of uncommitted changes, stop and show me `git -C <path
 only re-run with --force if I explicitly say so.
 Never delete the worktree folder yourself and never run `git worktree remove` directly:
 `treenv rm` also deletes the worktree's Docker volumes and frees its slot.
-The branch itself is kept. Ask me whether to push it or delete it.
+The branch itself is kept. Ask me whether to push it or delete it. Never kill processes.
 ```
 
 </details>
@@ -312,8 +316,10 @@ This is the whole schema; unknown keys are an error:
   commands = [["pnpm", "install"]]   # replaces lockfile detection; runs at the repo root; [] turns installs off
 
 My goal: <e.g. "also shift VITE_HMR" / "never touch SMTP_PORT" / "don't run installs">.
-Make the change, commit it only if I ask, run `treenv up` in one worktree to check it,
-and show me the output.
+treenv reads `.treenv.toml` from the worktree it runs in, so make the change inside one worktree
+that treenv set up (not the main checkout), run `treenv up` in that same worktree to check it,
+and show me the output. Commit only if I ask.
+Never use --force without asking me, never delete worktree folders by hand, never kill processes.
 ```
 
 </details>
@@ -326,8 +332,8 @@ treenv isn't doing what I expect: <describe the problem>.
 Re-run `treenv up` in the affected worktree and read every line that starts with
 "treenv: warning:" or "treenv:". Match them against the Troubleshooting section of
 https://github.com/sahil-ranpariya/treenv#troubleshooting and explain the cause and the fix.
-Don't kill processes, don't use --force, and don't edit committed env files:
-treenv writes overrides to their `.local` sibling on purpose.
+Don't kill processes, don't use --force, don't delete worktree folders by hand, and don't edit
+committed env files: treenv writes overrides to their `.local` sibling on purpose.
 ```
 
 </details>
@@ -522,7 +528,7 @@ That only happens with a manually downloaded archive, because the binaries aren'
 brew uninstall treenv          # or: npm uninstall -g treenv
 ```
 
-Your worktrees are ordinary git worktrees and keep working. Remove them with `treenv rm <branch>` *before* uninstalling if you want their Docker volumes deleted too. You can delete the slot registry folder listed in [Where things live](#where-things-live) afterwards.
+Your worktrees are ordinary git worktrees and keep working. Remove them with `treenv rm <branch>` *before* uninstalling if you want their Docker volumes deleted too, with Docker running: if Compose isn't available, `rm` still removes the worktree and frees its slot but can't stop containers or delete volumes. List what's left with `docker volume ls --filter label=com.docker.compose.project` (names start with the project name) and remove leftovers by hand. You can delete the slot registry folder listed in [Where things live](#where-things-live) afterwards.
 
 ## Design principles
 
