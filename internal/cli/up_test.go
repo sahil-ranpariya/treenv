@@ -220,6 +220,26 @@ func TestUpSamePathIdentity(t *testing.T) {
 	}
 }
 
+// Installs can take minutes: with something to install, the source worktree's message must not say "nothing to do".
+func TestUpInSourceSaysItInstalls(t *testing.T) {
+	src, _, _ := setupRepo(t)
+	testutil.FakeTool(t, "npm", "installed")
+	testutil.Write(t, src, "package-lock.json", "{}\n")
+	testutil.Commit(t, src, "lockfile")
+	out := mustUp(t, src, t.TempDir())
+	if out != "source worktree: nothing to isolate; installing dependencies\n" {
+		t.Errorf("stdout = %q", out)
+	}
+	if !exists(t, src, "installed") {
+		t.Error("npm did not run")
+	}
+	testutil.Write(t, src, ".treenv.toml", "[install]\ncommands = []\n")
+	testutil.Commit(t, src, "installs off")
+	if out := mustUp(t, src, t.TempDir()); out != "source worktree: nothing to isolate\n" {
+		t.Errorf("installs off: stdout = %q", out)
+	}
+}
+
 func TestUpInSourceIsNoop(t *testing.T) {
 	src, _, _ := setupRepo(t)
 	sd := t.TempDir()
