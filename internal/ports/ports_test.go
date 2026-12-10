@@ -50,6 +50,13 @@ func TestOwnedPGPORT(t *testing.T) {
 	}
 }
 
+func TestOwnedHostDockerInternalIsLocal(t *testing.T) {
+	got := Owned(map[string]string{"DB_PORT": "5432", "DB_HOST": "host.docker.internal"}, nil, nil)
+	if want := map[string]int{"DB_PORT": 5432}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+}
+
 func TestShift(t *testing.T) {
 	if got, err := Shift(3000, 1); err != nil || got != 3100 {
 		t.Errorf("Shift(3000,1) = %d, %v; want 3100", got, err)
@@ -80,6 +87,10 @@ func TestShiftURLs(t *testing.T) {
 		{"my-localhost:5432 x.localhost:5432", 1, "my-localhost:5432 x.localhost:5432"},
 		{"postgres://u:p@[::1]:5432/db", 1, "postgres://u:p@[::1]:5532/db"},
 		{"http://[::]:4000 http://[2001:db8::1]:4000", 1, "http://[::]:4100 http://[2001:db8::1]:4000"},
+		// A container reaches a port published on the host as host.docker.internal.
+		{"http://host.docker.internal:4000/api", 1, "http://host.docker.internal:4100/api"},
+		{"http://host.docker.internal:6379 http://my.host.docker.internal:4000 http://nothost.docker.internal:4000", 1,
+			"http://host.docker.internal:6379 http://my.host.docker.internal:4000 http://nothost.docker.internal:4000"},
 	}
 	for _, c := range cases {
 		got, err := ShiftURLs(c.in, b, c.slot)
