@@ -74,8 +74,15 @@ func runUp(env Env, arg string) error {
 	}
 
 	projects := composeProjects(tracked, common, target, worktreeSlug(wt))
+	// A folder not checked out here (sparse cone) keeps its registry entry, so down and rm still find its
+	// containers, but gets no ports or override. Called again after keepProjectNames for the kept names.
+	checkedOut := func() []slots.Project {
+		return slices.DeleteFunc(slices.Clone(projects), func(p slots.Project) bool {
+			return compose.Files(filepath.Join(target, filepath.FromSlash(p.Dir))) == nil
+		})
+	}
 	available := sync.OnceValue(compose.Available) // Docker is looked up only when there is Compose work
-	published, composeBases, err := composePorts(env, src.Path, target, projects, available)
+	published, composeBases, err := composePorts(env, src.Path, target, checkedOut(), available)
 	if err != nil {
 		return err
 	}
@@ -102,7 +109,7 @@ func runUp(env Env, arg string) error {
 	}
 	downStale(env, stale, available)
 
-	writes, shifted, display, warnings, err := envPlan(src.Path, target, cfg, composeBases, slot)
+	writes, shifted, display, warnings, err := envPlan(src.Path, target, tracked, cfg, composeBases, slot)
 	if err != nil {
 		return err
 	}
@@ -114,7 +121,7 @@ func runUp(env Env, arg string) error {
 	for _, w := range warnings {
 		warnf(env, "%s", w)
 	}
-	composeShifted, composeDisplay, err := isolateCompose(env, src.Path, target, projects, published, slot)
+	composeShifted, composeDisplay, err := isolateCompose(env, src.Path, target, checkedOut(), published, slot)
 	if err != nil {
 		return err
 	}

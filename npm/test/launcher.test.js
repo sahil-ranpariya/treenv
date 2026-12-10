@@ -19,14 +19,36 @@ function pkg(script) {
   return { dir, native };
 }
 
-function run(dir) {
-  const p = spawn(process.execPath, [path.join(dir, 'bin', 'treenv.js')], { stdio: 'ignore' });
+function run(dir, stdio = 'ignore') {
+  const p = spawn(process.execPath, [path.join(dir, 'bin', 'treenv.js')], { stdio });
   return { p, done: new Promise((resolve) => p.on('exit', (code, signal) => resolve({ code, signal }))) };
 }
 
 test('exit code passes through', opts, async () => {
   const { done } = run(pkg('exit 7').dir);
   assert.deepStrictEqual(await done, { code: 7, signal: null });
+});
+
+// Claude Code's WorktreeCreate hook reads the worktree path from stdout, so the launcher must add nothing there.
+test('stdout carries only the child output', opts, async () => {
+  const { p, done } = run(pkg('echo /wt; echo progress >&2').dir, ['ignore', 'pipe', 'ignore']);
+  let out = '';
+  p.stdout.on('data', (b) => { out += b; });
+  await done;
+  await new Promise((r) => (p.stdout.readableEnded ? r() : p.stdout.on('end', r)));
+  assert.strictEqual(out, '/wt\n');
+});
+
+// Node ignores SIGPIPE, so re-raising it would otherwise exit 0 and hide that treenv was killed.
+test('a child killed by SIGPIPE is not reported as success', opts, async () => {
+  const { done } = run(pkg('kill -PIPE $$').dir);
+  assert.deepStrictEqual(await done, { code: 128 + os.constants.signals.SIGPIPE, signal: null });
+});
+
+// Re-raising SIGUSR1 would start Node's debugger instead of exiting.
+test('a child killed by SIGUSR1 exits 128+n without starting a debugger', opts, async () => {
+  const { done } = run(pkg('kill -USR1 $$').dir);
+  assert.deepStrictEqual(await done, { code: 128 + os.constants.signals.SIGUSR1, signal: null }); // 10 on Linux, 30 on macOS
 });
 
 test('SIGTERM to the launcher stops treenv too', opts, async () => {

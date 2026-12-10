@@ -471,3 +471,15 @@ func TestUpCopyRefusesSymlinkedParent(t *testing.T) {
 		t.Errorf("wrote behind the symlink: %v", got)
 	}
 }
+
+// A committed env file that only this branch has still gets its ports shifted, using its own
+// committed values as the base.
+func TestUpShiftsEnvFileCommittedOnlyOnBranch(t *testing.T) {
+	_, wt, _ := setupRepo(t)
+	testutil.Write(t, wt, "apps/new/.env.development", "PORT=5000\n")
+	testutil.Commit(t, wt, "new app")
+	mustUp(t, wt, t.TempDir())
+	if got := readFile(t, wt, "apps/new/.env.development.local"); !strings.Contains(got, "PORT=5100") {
+		t.Errorf("apps/new/.env.development.local = %q", got)
+	}
+}

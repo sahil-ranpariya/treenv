@@ -368,7 +368,7 @@ Docker Compose project and installed dependencies.
 | `treenv new --stdin-json` | The same, reading `{"name": "<branch>", "cwd": "<repo dir>"}` from stdin (`cwd` is optional). Progress goes to stderr and stdout carries only the path, so it can serve as Claude Code's `WorktreeCreate` hook. |
 | `treenv up [path]` | Sets up the worktree containing `path` (default: the current folder). Safe to re-run. |
 | `treenv down [path]` | Stops the worktree's Compose projects (`docker compose down`, without `-v`). Keeps volumes, slot and env files, and warns about ports still in use. |
-| `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove`, and only if git succeeds deletes the worktree's volumes and frees its slot. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes files itself; keeps the branch. |
+| `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove`, and only if git succeeds deletes the worktree's volumes and frees its slot. A volume with a custom `name:` that doesn't include the worktree's project name is kept, since other worktrees may share it. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes files itself; keeps the branch. |
 | `treenv ls` | Lists this repo's worktrees: path, branch, `source` / `slot N` / `-`, ports, Compose projects. |
 | `treenv init` | Prints hook snippets for the tools it detects (`.claude/`, `.cursor/`, `.codex/`, `.config/wt.toml`, `.gtrconfig`), or for all of them. Writes nothing. |
 | `treenv --version` | Prints the version. |
@@ -379,10 +379,10 @@ Exit codes: `0` success, `1` error, `2` wrong usage. Errors and warnings start w
 
 treenv only touches ports it can prove are local:
 
-- **`*PORT` keys:** `PORT`, or any key ending in `_PORT`, whose value is a port number, but only when the matching `*_HOST` key (`DB_HOST` for `DB_PORT`) is absent, empty, `localhost`, `127.0.0.1` or `0.0.0.0`.
+- **`*PORT` keys:** `PORT`, or any key ending in `_PORT`, whose value is a port number, but only when the matching `*_HOST` key (`DB_HOST` for `DB_PORT`) is absent, empty, `localhost`, `127.0.0.1`, `0.0.0.0`, `::1` or `::`.
 - **Keys you list** in `extra_keys`, whatever their name.
 - **Compose host ports:** every published host port in a tracked compose file.
-- **Local URLs:** a `localhost`, `127.0.0.1` or `0.0.0.0` URL in any env value whose port is one of the owned base ports above moves with it.
+- **Local URLs:** a `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or `[::]` URL in any env value whose port is one of the owned base ports above moves with it.
 
 | In the source's `.env` | In slot 1 | Why |
 |---|---|---|

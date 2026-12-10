@@ -45,14 +45,30 @@ func TestComposeFileList(t *testing.T) {
 		"compose.yaml" + sep + "compose.dev.yaml",
 		"compose.yaml" + sep + sep + "compose.dev.yaml" + sep + compose.OverrideFile,
 	} {
-		if got := composeFileList(v, t.TempDir()); !reflect.DeepEqual(got, want) {
+		if got := composeFileList(v, sep, t.TempDir()); !reflect.DeepEqual(got, want) {
 			t.Errorf("composeFileList(%q) = %v, want %v", v, got, want)
 		}
 	}
 	dir := t.TempDir()
 	testutil.Write(t, dir, "compose.yml", "")
-	if got := composeFileList("", dir); !reflect.DeepEqual(got, []string{"compose.yml"}) {
+	if got := composeFileList("", sep, dir); !reflect.DeepEqual(got, []string{"compose.yml"}) {
 		t.Errorf("unset COMPOSE_FILE: got %v", got)
+	}
+}
+
+// A repo may fix COMPOSE_PATH_SEPARATOR in .env so one COMPOSE_FILE works on every OS.
+func TestSourceComposeFileSeparator(t *testing.T) {
+	src := t.TempDir()
+	testutil.Write(t, src, "app/.env", "COMPOSE_PATH_SEPARATOR=|\nCOMPOSE_FILE=compose.yml|compose.dev.yml\n")
+	files, sep, err := sourceComposeFile(src, "app")
+	if err != nil || sep != "|" {
+		t.Fatalf("sep %q, err %v", sep, err)
+	}
+	if got := composeFileList(files, sep, t.TempDir()); !reflect.DeepEqual(got, []string{"compose.yml", "compose.dev.yml"}) {
+		t.Errorf("got %v", got)
+	}
+	if _, sep, _ := sourceComposeFile(src, "none"); sep != compose.PathSeparator() {
+		t.Errorf("default sep %q", sep)
 	}
 }
 
@@ -296,4 +312,55 @@ func TestComposeProjectsUniquePerWorktree(t *testing.T) {
 	if a[0].Name == b[0].Name {
 		t.Errorf("two worktrees share project %q; rm on one would delete the other's volumes", a[0].Name)
 	}
+}
+
+// A tracked Compose folder that isn't checked out here (outside a sparse-checkout cone) is skipped,
+// instead of running `compose config` on a folder that doesn't exist.
+func TestUpSkipsComposeFolderNotCheckedOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	src, wt, _ := setupRepo(t)
+	log := fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;; *) exit 1;; esac`)
+	testutil.Write(t, src, "apps/legacy/compose.yaml", "services: {}\n")
+	testutil.Commit(t, src, "legacy compose")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	if err := os.RemoveAll(filepath.Join(wt, "apps", "legacy")); err != nil {
+		t.Fatal(err)
+	}
+	sd := t.TempDir()
+	mustUp(t, wt, sd)
+	if calls := dockerCalls(t, log); len(calls) != 0 {
+		t.Errorf("unexpected docker calls: %v", calls)
+	}
+	// It stays in the registry, so down (and rm) still stop its containers, by project name alone.
+	reg, err := slots.Read(sd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, e := reg.Find(wt)
+	if e == nil || len(e.Projects) != 1 || e.Projects[0].Dir != "apps/legacy" {
+		t.Fatalf("registry entry %+v", e)
+	}
+	if code, _, errs := runCmd(t, wt, sd, "down"); code != 0 {
+		t.Fatalf("down: exit %d: %s", code, errs)
+	}
+	if calls := dockerCalls(t, log); !reflect.DeepEqual(calls, []string{"compose -p " + e.Projects[0].Name + " down"}) {
+		t.Errorf("down calls: %v", calls)
+	}
+}
+
+// COMPOSE_FILE is joined with the separator Compose will split it on in this worktree: its own .env's
+// COMPOSE_PATH_SEPARATOR, which may differ from the source's.
+func TestUpJoinsComposeFileWithWorktreeSeparator(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;; *" config "*) echo '{"services":{}}';; esac`)
+	_, wt, _ := setupRepo(t)
+	testutil.Write(t, wt, "compose.yaml", "services: {}\n")
+	testutil.Commit(t, wt, "compose")
+	testutil.Write(t, wt, ".env", "COMPOSE_PATH_SEPARATOR=|\n")
+	mustUp(t, wt, t.TempDir())
+	wantEnv(t, wt, ".env", map[string]string{"COMPOSE_FILE": "compose.yaml|" + compose.OverrideFile})
 }

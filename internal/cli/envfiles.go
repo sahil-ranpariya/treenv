@@ -24,7 +24,7 @@ func isEnvCandidate(rel string) bool {
 	if b != ".env" && b != ".envrc" && !strings.HasPrefix(b, ".env.") {
 		return false
 	}
-	for _, s := range []string{".example", ".sample", ".template", ".dist"} {
+	for _, s := range []string{".example", ".sample", ".template", ".dist", ".swp", ".swo", "~", ".bak", ".orig"} {
 		if strings.HasSuffix(b, s) {
 			return false
 		}
@@ -32,16 +32,21 @@ func isEnvCandidate(rel string) bool {
 	return true
 }
 
-// envCandidates filters git ls-files output; entries ending in "/" are collapsed ignored folders.
+// envCandidates lists dir's env files with git ls-files args.
 func envCandidates(dir string, args ...string) ([]string, error) {
 	files, err := git.LsFiles(dir, args...)
+	return envOnly(files), err
+}
+
+// envOnly keeps the env files of ls-files output; entries ending in "/" are collapsed ignored folders.
+func envOnly(files []string) []string {
 	var out []string
 	for _, f := range files {
 		if !strings.HasSuffix(f, "/") && isEnvCandidate(f) {
 			out = append(out, f)
 		}
 	}
-	return out, err
+	return out
 }
 
 var ignoredArgs = []string{"-o", "-i", "--exclude-standard", "--directory"}
@@ -147,11 +152,8 @@ func writeChanged(target, rel string, data []byte) error {
 // target) to new bytes and holds only files whose bytes change. shifted and display list the
 // shifted ports, display as "<file> KEY=<port>" sorted by file and key; warnings are for the caller to print.
 // Base values always come from src; tracked files get their overrides in a ".local" sibling.
-func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) (writes map[string][]byte, shifted []int, display, warnings []string, err error) {
-	tracked, err := envCandidates(target)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
+func envPlan(src, target string, trackedFiles []string, cfg config.Config, extraBases []int, slot int) (writes map[string][]byte, shifted []int, display, warnings []string, err error) {
+	tracked := envOnly(trackedFiles)
 	ignored, err := envCandidates(target, ignoredArgs...)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -170,6 +172,10 @@ func envPlan(src, target string, cfg config.Config, extraBases []int, slot int) 
 	// Tracked first, so an ignored .env.X.local's own values win over .env.X's in the shared .local file.
 	for i, rel := range append(tracked, ignored...) {
 		data, err := readOptional(filepath.Join(src, filepath.FromSlash(rel)))
+		if err == nil && data == nil && i < len(tracked) {
+			// Committed only on this branch: treenv never writes tracked files, so this copy is the base.
+			data, err = readOptional(filepath.Join(target, filepath.FromSlash(rel)))
+		}
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}

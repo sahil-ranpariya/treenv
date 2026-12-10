@@ -177,8 +177,9 @@ func TestDownRmVolumesDocker(t *testing.T) {
 	}
 }
 
-// rmFixture gives wt a Compose project via a fake docker that logs its calls; volume ls lists two
-// volumes and records whether wt still exists at that point. It returns the log path, cleared.
+// rmFixture gives wt a Compose project via a fake docker that logs its calls; volume ls lists the
+// project's two volumes plus a custom-named one another worktree may share, and records whether wt
+// still exists at that point. It returns the log path, cleared.
 func rmFixture(t *testing.T) (src, wt, sd, log string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -187,7 +188,7 @@ func rmFixture(t *testing.T) (src, wt, sd, log string) {
 	src, wt, _ = setupRepo(t)
 	log = fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;;
 *" config "*) echo '{"services":{}}';;
-"volume ls"*) [ -d '`+wt+`' ] && echo "worktree present" >> "$0.log" || echo "worktree gone" >> "$0.log"; printf 'v1\nv2\n';;
+"volume ls"*) [ -d '`+wt+`' ] && echo "worktree present" >> "$0.log" || echo "worktree gone" >> "$0.log"; p=${5#label=com.docker.compose.project=}; printf '%s_v1\n%s_v2\nshared_db\n' "$p" "$p";;
 esac`)
 	testutil.Write(t, src, "compose.yaml", "services: {}\n")
 	testutil.Commit(t, src, "compose")
@@ -227,7 +228,7 @@ func TestRmOrderDownRemoveThenVolumes(t *testing.T) {
 	want := []string{
 		"compose -p " + name + " --project-directory " + wt + " down",
 		"volume ls -q --filter label=com.docker.compose.project=" + name,
-		"volume rm v1 v2",
+		"volume rm " + name + "_v1 " + name + "_v2", // never shared_db: a custom name may be in use elsewhere
 		"worktree gone",
 	}
 	if got := dockerCalls(t, log); !reflect.DeepEqual(got, want) {

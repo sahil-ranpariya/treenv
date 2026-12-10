@@ -26,6 +26,13 @@ func TestOwned(t *testing.T) {
 	}
 }
 
+func TestOwnedIPv6LoopbackIsLocal(t *testing.T) {
+	got := Owned(map[string]string{"DB_PORT": "5432", "DB_HOST": "::1", "PORT": "3000", "HOST": "::", "X_PORT": "1", "X_HOST": "2001:db8::1"}, nil, nil)
+	if want := map[string]int{"DB_PORT": 5432, "PORT": 3000}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+}
+
 func TestOwnedEmptyHostIsLocal(t *testing.T) {
 	got := Owned(map[string]string{"DB_PORT": "5432", "DB_HOST": "", "R_PORT": "6379", "R_HOST": "  "}, nil, nil)
 	if want := map[string]int{"DB_PORT": 5432, "R_PORT": 6379}; !reflect.DeepEqual(got, want) {
@@ -61,6 +68,8 @@ func TestShiftURLs(t *testing.T) {
 		{"a=localhost:5432,b=0.0.0.0:4000", 1, "a=localhost:5532,b=0.0.0.0:4100"},
 		{"notlocalhost:5432", 1, "notlocalhost:5432"},
 		{"my-localhost:5432 x.localhost:5432", 1, "my-localhost:5432 x.localhost:5432"},
+		{"postgres://u:p@[::1]:5432/db", 1, "postgres://u:p@[::1]:5532/db"},
+		{"http://[::]:4000 http://[2001:db8::1]:4000", 1, "http://[::]:4100 http://[2001:db8::1]:4000"},
 	}
 	for _, c := range cases {
 		got, err := ShiftURLs(c.in, b, c.slot)

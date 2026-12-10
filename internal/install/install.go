@@ -3,6 +3,7 @@ package install
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -83,11 +84,12 @@ func Run(root string, steps []Step, out io.Writer) []string {
 			continue
 		}
 		name := strings.Join(s.Cmd, " ")
-		if _, err := exec.LookPath(s.Cmd[0]); err != nil {
+		// exec.Command looks bare names up on PATH; a relative path ("./setup.sh") resolves against cmd.Dir.
+		cmd := exec.Command(s.Cmd[0], s.Cmd[1:]...)
+		if errors.Is(cmd.Err, exec.ErrNotFound) {
 			warns = append(warns, fmt.Sprintf("%s in %s skipped: %s not found", name, s.Dir, s.Cmd[0]))
 			continue
 		}
-		cmd := exec.Command(s.Cmd[0], s.Cmd[1:]...)
 		cmd.Dir = filepath.Join(root, filepath.FromSlash(s.Dir))
 		cmd.Stdout, cmd.Stderr = out, out
 		if err := cmd.Run(); err != nil {

@@ -77,13 +77,13 @@ This also covers the "bare repo + worktrees" layout. `rm` refuses to remove the 
 
 ### Port ownership
 treenv owns these ports:
-- **`*PORT` keys:** keys matching `^([A-Z0-9_]*_)?PORT$` (so `SUPPORT` doesn't match), but only when the sibling `<prefix>_HOST` key is missing, empty or local (`localhost`, `127.0.0.1`, `0.0.0.0`). `SMTP_PORT` with `SMTP_HOST=smtp.sendgrid.net` is left alone.
+- **`*PORT` keys:** keys matching `^([A-Z0-9_]*_)?PORT$` (so `SUPPORT` doesn't match), but only when the sibling `<prefix>_HOST` key is missing, empty or local (`localhost`, `127.0.0.1`, `0.0.0.0`, `::1`, `::`). `SMTP_PORT` with `SMTP_HOST=smtp.sendgrid.net` is left alone.
 - **`ports.extra_keys`:** any keys listed there.
 - **Compose host ports:** every published host port in a compose file.
 
 How they're handled:
 - **Excluding a key:** listing it in `ports.skip_keys` stops treenv from shifting it.
-- **URLs:** a `localhost`, `127.0.0.1` or `0.0.0.0` URL in any env value whose port is an owned *base* port gets the same shift (`DATABASE_URL=…@localhost:5432` → `5532`). Other URLs are untouched.
+- **URLs:** a `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or `[::]` URL in any env value whose port is an owned *base* port gets the same shift (`DATABASE_URL=…@localhost:5432` → `5532`). Other URLs are untouched.
 - **Ownership on re-runs:** owned keys, owned URL ports and `COMPOSE_*` keys are recalculated on every `up`. Since slots are stable, that is a no-op unless someone changed one by hand. To pin a value, add the key to `skip_keys`. treenv never writes any other key.
 
 ### Tracked files are never written
@@ -128,7 +128,7 @@ How they're handled:
 - **`treenv down [path]`:** `docker compose -p <project> down` for each of the worktree's projects (only if Docker is present). Volumes and the slot are kept. Then it warns about ports still in use. Env files are left alone.
 - **`treenv rm <branch|path> [--force]`:**
   - **Refuses** if the target is the source worktree, or if `git status --porcelain` shows changes and `--force` isn't set.
-  - Then, in this order: `docker compose -p <project> down` (without `-v`) in each project's folder, if Docker is present; `git worktree remove [--force]`; **only if git succeeded**, delete each project's volumes by label (`docker volume ls -q --filter label=com.docker.compose.project=<project>`, then `docker volume rm <ids...>`; failures are warnings) and free the slot.
+  - Then, in this order: `docker compose -p <project> down` (without `-v`) in each project's folder, if Docker is present; `git worktree remove [--force]`; **only if git succeeded**, delete each project's volumes by label (`docker volume ls -q --filter label=com.docker.compose.project=<project>`, then `docker volume rm` on those whose name contains the project name, or anonymous ones; never another custom `name:` volume, which other worktrees may share; failures are warnings) and free the slot.
   - If git refuses (for example a locked worktree or one with initialized submodules), `rm` exits 1 with the containers stopped but the volumes and the slot kept.
   - The **branch is kept**. It **never** deletes files itself.
 - **`treenv ls`:** this repo's worktrees from `git worktree list`, with slot, ports and projects.

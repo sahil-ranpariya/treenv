@@ -75,7 +75,7 @@ func Git(t *testing.T, dir string, args ...string) string {
 func Commit(t *testing.T, dir, msg string) {
 	t.Helper()
 	Git(t, dir, "add", "-A")
-	Git(t, dir, "-c", "user.name=treenv", "-c", "user.email=treenv@example.com", "commit", "-m", msg)
+	Git(t, dir, "commit", "-m", msg) // identity comes from the GIT_AUTHOR_*/GIT_COMMITTER_* env set by init
 }
 
 // FakeTool creates an executable named name that creates the file marker in
