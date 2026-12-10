@@ -113,3 +113,18 @@ func TestRemoveWorktree(t *testing.T) {
 		t.Fatalf("List = %v, %v", ws, err)
 	}
 }
+
+// A path with a line break would add lines of its own to the exclude file every worktree shares.
+func TestAddExcludeRefusesLineBreaks(t *testing.T) {
+	r := testutil.Repo(t)
+	file := filepath.Join(r, ".git", "info", "exclude")
+	before, _ := os.ReadFile(file)
+	for _, p := range []string{"/a\n*", "/a\r*"} {
+		if err := AddExclude(r, "/ok", p); err == nil {
+			t.Errorf("AddExclude(%q) succeeded", p)
+		}
+	}
+	if after, _ := os.ReadFile(file); string(after) != string(before) {
+		t.Errorf("exclude changed: %q", after)
+	}
+}

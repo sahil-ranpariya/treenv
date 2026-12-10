@@ -99,6 +99,9 @@ func save(stateDir string, r *Registry) error {
 		return err
 	}
 	_, werr := tmp.Write(b)
+	if werr == nil {
+		werr = tmp.Sync() // else a crash right after the rename can leave an empty registry
+	}
 	if cerr := tmp.Close(); werr == nil {
 		werr = cerr
 	}

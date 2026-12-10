@@ -16,6 +16,8 @@ import (
 	"github.com/sahil-ranpariya/treenv/internal/envfile"
 	"github.com/sahil-ranpariya/treenv/internal/git"
 	"github.com/sahil-ranpariya/treenv/internal/ports"
+	"github.com/sahil-ranpariya/treenv/internal/safefile"
+	"github.com/sahil-ranpariya/treenv/internal/slots"
 )
 
 // isEnvCandidate reports whether rel names an env file treenv copies and rewrites.
@@ -51,8 +53,11 @@ func envOnly(files []string) []string {
 
 var ignoredArgs = []string{"-o", "-i", "--exclude-standard", "--directory"}
 
+// maxEnvFile caps env, config and override reads: a committed symlink can point at anything.
+const maxEnvFile = 1 << 20
+
 func readOptional(p string) ([]byte, error) {
-	b, err := os.ReadFile(p)
+	b, err := safefile.Read(p, maxEnvFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -79,11 +84,14 @@ func copyEnvFiles(env Env, src, target string) error {
 		if err != nil {
 			return err
 		}
-		data, err := os.ReadFile(from)
+		data, err := safefile.Read(from, maxEnvFile)
 		if err != nil {
 			return err
 		}
-		if err := excludeIfVisible(target, rel); err != nil {
+		if err := excludeIfVisible(target, rel); errors.Is(err, errVisible) {
+			warnf(env, "%v; not copying it", err)
+			continue
+		} else if err != nil {
 			return err
 		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -97,12 +105,36 @@ func copyEnvFiles(env Env, src, target string) error {
 	return nil
 }
 
+// errVisible: a file treenv would create stays visible to git, so `git add -A` would commit it.
+var errVisible = errors.New("a .gitignore un-ignores it")
+
 // excludeIfVisible hides a file treenv is about to create via info/exclude unless gitignore already covers it.
+// info/exclude ranks below .gitignore, so a branch's "!/.env" still shows the file: that returns errVisible.
 func excludeIfVisible(target, rel string) error {
 	if git.IsIgnored(target, rel) {
 		return nil
 	}
-	return git.AddExclude(target, "/"+rel)
+	if err := git.AddExclude(target, excludePattern(rel)); err != nil {
+		return err
+	}
+	if !git.IsIgnored(target, rel) {
+		return fmt.Errorf("%s would be visible to git (%w)", rel, errVisible)
+	}
+	return nil
+}
+
+// excludePattern is the info/exclude pattern matching exactly the path rel: "/" plus rel with the
+// gitignore specials \ * ? [ and spaces escaped, so a committed name can't match other files.
+func excludePattern(rel string) string {
+	var b strings.Builder
+	b.WriteByte('/')
+	for i := 0; i < len(rel); i++ { // bytes, not runes: a name need not be valid UTF-8
+		if strings.IndexByte(`\*?[ `, rel[i]) >= 0 {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(rel[i])
+	}
+	return b.String()
 }
 
 // outsideTarget reports whether rel's folder under target resolves outside target, through a
@@ -132,7 +164,11 @@ func writeChanged(target, rel string, data []byte) error {
 		return fmt.Errorf("refusing to write %s: it is outside the worktree", rel)
 	}
 	p := filepath.Join(target, filepath.FromSlash(rel))
-	old, err := os.ReadFile(p)
+	// Never through a symlink: a branch can commit one under a name IsTracked misses (case on macOS).
+	if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
+		return fmt.Errorf("refusing to write %s: not a regular file", rel)
+	}
+	old, err := safefile.Read(p, maxEnvFile)
 	switch {
 	case err == nil && bytes.Equal(old, data):
 		return nil
@@ -160,6 +196,7 @@ func envPlan(src, target string, trackedFiles []string, cfg config.Config, extra
 	}
 	type source struct {
 		rel, write string
+		file       *envfile.File // for each value's quote
 		vals       map[string]string
 		owned      map[string]int
 	}
@@ -174,7 +211,13 @@ func envPlan(src, target string, trackedFiles []string, cfg config.Config, extra
 		data, err := readOptional(filepath.Join(src, filepath.FromSlash(rel)))
 		if err == nil && data == nil && i < len(tracked) {
 			// Committed only on this branch: treenv never writes tracked files, so this copy is the base.
-			data, err = readOptional(filepath.Join(target, filepath.FromSlash(rel)))
+			// Not through a symlink: the branch could point it at another project's secrets.
+			p := filepath.Join(target, filepath.FromSlash(rel))
+			if fi, lerr := os.Lstat(p); lerr == nil && !fi.Mode().IsRegular() {
+				warnings = append(warnings, rel+" is a symlink; leaving it alone")
+				continue
+			}
+			data, err = readOptional(p)
 		}
 		if err != nil {
 			return nil, nil, nil, nil, err
@@ -209,8 +252,9 @@ func envPlan(src, target string, trackedFiles []string, cfg config.Config, extra
 			}
 			continue
 		}
-		vals := envfile.Parse(data).Map()
-		s := source{rel: rel, write: write, vals: vals, owned: ports.Owned(vals, cfg.Ports.ExtraKeys, cfg.Ports.SkipKeys)}
+		parsed := envfile.Parse(data)
+		vals := parsed.Map()
+		s := source{rel: rel, write: write, file: parsed, vals: vals, owned: ports.Owned(vals, cfg.Ports.ExtraKeys, cfg.Ports.SkipKeys)}
 		for _, p := range s.owned {
 			bases[p] = true
 		}
@@ -238,16 +282,17 @@ func envPlan(src, target string, trackedFiles []string, cfg config.Config, extra
 				if err != nil {
 					return nil, nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
 				}
-				f.Set(k, strconv.Itoa(p))
+				f.SetQuoted(k, strconv.Itoa(p), s.file.Quote(k))
 				byKey[s.write+" "+k] = p
 			} else if !skip[k] {
 				v, err := ports.ShiftURLs(s.vals[k], bases, slot)
 				if err != nil {
 					return nil, nil, nil, nil, fmt.Errorf("%s %s: %w", s.rel, k, err)
 				}
-				// Replace only a value treenv would have set itself; anything else is a user edit.
-				if cur, ok := f.Get(k); v != s.vals[k] && (!ok || cur == s.vals[k]) {
-					f.Set(k, v)
+				// Replace only a value treenv would have set itself (for any slot: the worktree may have
+				// moved); anything else is a user edit.
+				if cur, ok := f.Get(k); v != s.vals[k] && (!ok || cur == s.vals[k] || shiftedForSomeSlot(s.vals[k], cur, bases)) {
+					f.SetQuoted(k, v, s.file.Quote(k))
 				}
 			}
 		}
@@ -277,6 +322,21 @@ func envPlan(src, target string, trackedFiles []string, cfg config.Config, extra
 		display = append(display, k+"="+strconv.Itoa(byKey[k]))
 	}
 	return writes, shifted, display, warnings, nil
+}
+
+// shiftedForSomeSlot reports whether cur is src with its URL ports shifted for some slot: a value
+// treenv wrote before the worktree's slot changed, not a hand edit.
+func shiftedForSomeSlot(src, cur string, bases map[int]bool) bool {
+	for n := 1; n <= slots.MaxSlot; n++ {
+		v, err := ports.ShiftURLs(src, bases, n)
+		if err != nil {
+			return false
+		}
+		if v == cur {
+			return true
+		}
+	}
+	return false
 }
 
 func sortedKeys[V any](m map[string]V) []string {

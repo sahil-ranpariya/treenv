@@ -173,9 +173,41 @@ func TestPublishedDropsEnvFileVarsFromShell(t *testing.T) {
 	if err := os.WriteFile(envFile, []byte("WEB_PORT=18080\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ports, err := Published(t.TempDir(), nil, envFile)
+	ports, err := Published(t.TempDir(), nil, envFile, nil)
 	if err != nil || len(ports) != 1 || ports[0].Published != "18080" {
 		t.Errorf("got %+v %v", ports, err)
+	}
+}
+
+// With no env file, vars (the source's direnv ports) still replace a shifted shell value.
+func TestPublishedVarsReplaceShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho \"{\\\"services\\\":{\\\"web\\\":{\\\"ports\\\":[{\\\"target\\\":8080,\\\"published\\\":\\\"${WEB_PORT:-1}\\\"}]}}}\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("WEB_PORT", "18180")
+	ports, err := Published(t.TempDir(), nil, "", map[string]string{"WEB_PORT": "18080"})
+	if err != nil || len(ports) != 1 || ports[0].Published != "18080" {
+		t.Errorf("got %+v %v", ports, err)
+	}
+}
+
+// A compose file that is a symlink to a device is not a compose file: `compose config` would hang on it.
+func TestFilesSkipsDeviceSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/zero")
+	}
+	dir := t.TempDir()
+	if err := os.Symlink("/dev/zero", filepath.Join(dir, "compose.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if f := Files(dir); f != nil {
+		t.Errorf("Files = %v", f)
 	}
 }
 
@@ -188,7 +220,7 @@ func TestPublishedDocker(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(y), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ports, err := Published(dir, Files(dir), "")
+	ports, err := Published(dir, Files(dir), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

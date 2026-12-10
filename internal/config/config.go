@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/sahil-ranpariya/treenv/internal/safefile"
 )
 
 const fileName = ".treenv.toml"
@@ -29,10 +30,14 @@ type Config struct {
 func Load(root string) (Config, error) {
 	var cfg Config
 	path := filepath.Join(root, fileName)
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+	data, err := safefile.Read(path, 1<<20)
+	if errors.Is(err, fs.ErrNotExist) {
 		return cfg, nil
 	}
-	md, err := toml.DecodeFile(path, &cfg)
+	if err != nil {
+		return Config{}, err
+	}
+	md, err := toml.Decode(string(data), &cfg)
 	if err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}

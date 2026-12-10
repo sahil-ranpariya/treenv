@@ -122,3 +122,22 @@ func TestBOMFirstLine(t *testing.T) {
 		t.Error("a BOM is only stripped on the first line")
 	}
 }
+
+// Values copied from quoted lines keep their quotes when appended: unquoted, dotenv cuts
+// "p#w" at "#" and a shell runs '$(cmd)'.
+func TestSetQuotedAppends(t *testing.T) {
+	src := Parse([]byte("URL=\"postgres://u:p#w@localhost:5432/db\"\nCMD='$(id)'\nP=1\n"))
+	f := Parse(nil)
+	for _, k := range []string{"URL", "CMD", "P"} {
+		v, _ := src.Get(k)
+		f.SetQuoted(k, v, src.Quote(k))
+	}
+	check(t, f.Bytes(), "# >>> treenv\nURL=\"postgres://u:p#w@localhost:5432/db\"\nCMD='$(id)'\nP=1\n# <<< treenv\n")
+	if got, _ := f.Get("URL"); got != "postgres://u:p#w@localhost:5432/db" {
+		t.Errorf("URL round trip = %q", got)
+	}
+	// An existing line keeps its own quote.
+	g := Parse([]byte("URL=x\n"))
+	g.SetQuoted("URL", "y", `"`)
+	check(t, g.Bytes(), "URL=y\n")
+}

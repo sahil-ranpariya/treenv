@@ -40,6 +40,16 @@ func TestOwnedEmptyHostIsLocal(t *testing.T) {
 	}
 }
 
+// libpq's PGPORT/PGHOST follow the same local-host rule as DB_PORT/DB_HOST; "XPGPORT" is still not a port key.
+func TestOwnedPGPORT(t *testing.T) {
+	if got := Owned(map[string]string{"PGPORT": "5432", "PGHOST": "localhost", "XPGPORT": "1"}, nil, nil); !reflect.DeepEqual(got, map[string]int{"PGPORT": 5432}) {
+		t.Errorf("local: got %v", got)
+	}
+	if got := Owned(map[string]string{"PGPORT": "5432", "PGHOST": "db.example.com"}, nil, nil); len(got) != 0 {
+		t.Errorf("remote PGHOST: got %v", got)
+	}
+}
+
 func TestShift(t *testing.T) {
 	if got, err := Shift(3000, 1); err != nil || got != 3100 {
 		t.Errorf("Shift(3000,1) = %d, %v; want 3100", got, err)
