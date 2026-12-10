@@ -29,9 +29,22 @@
   "homepage": "https://github.com/sahil-ranpariya/treenv#readme",
   "keywords": [
     "git",
+    "git-worktree",
     "worktree",
+    "worktrees",
     "docker-compose",
+    "docker",
+    "dotenv",
+    "env",
     "ports",
-    "env"
+    "port-conflict",
+    "parallel-development",
+    "ai-agents",
+    "claude-code",
+    "cursor",
+    "codex",
+    "cli",
+    "developer-tools",
+    "monorepo"
   ]
 }
