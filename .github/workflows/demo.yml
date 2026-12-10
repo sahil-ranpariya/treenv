@@ -1,7 +1,7 @@
 name: demo
 
-# Renders docs/demo/demo.tape into the README's demo GIF with the treenv built from this commit.
-# The GIF is uploaded as an artifact; a maintainer commits it to docs/assets/demo.gif.
+# Renders the README's demo GIFs from docs/demo/*.tape with the treenv built from this commit.
+# The GIFs are uploaded as an artifact; a maintainer commits them to docs/assets/.
 on:
   pull_request:
     paths: ['docs/demo/**', '.github/workflows/demo.yml']
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # tags, for the version shown by `treenv --version`
+          fetch-depth: 0 # tags, for the version treenv reports
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -24,11 +24,10 @@ jobs:
           mkdir -p "$HOME/bin"
           go build -ldflags "-X main.version=$(git describe --tags --always | sed 's/^v//')" -o "$HOME/bin/treenv" ./cmd/treenv
           echo "$HOME/bin" >> "$GITHUB_PATH"
-      - uses: charmbracelet/vhs-action@v3
-        with:
-          path: docs/demo/demo.tape
+      - uses: charmbracelet/vhs-action@v3 # no path: installs vhs, ttyd and ffmpeg only
+      - run: for t in hero compose agents cleanup; do vhs "docs/demo/$t.tape"; done
       - uses: actions/upload-artifact@v4
         with:
           name: demo
-          path: docs/assets/demo.gif
+          path: docs/assets/*.gif
           if-no-files-found: error
