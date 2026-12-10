@@ -16,8 +16,8 @@ var ErrNoSource = errors.New("no non-bare worktree found")
 
 // Worktree is one entry of `git worktree list --porcelain`.
 type Worktree struct {
-	Path, Head, Branch string // Branch is the short name (refs/heads/ stripped)
-	Bare, Detached     bool
+	Path, Branch   string // Branch is the short name (refs/heads/ stripped)
+	Bare, Detached bool
 }
 
 // Run executes `git -C dir args...` and returns trimmed stdout; stderr is wrapped into the error.
@@ -44,14 +44,12 @@ func ParsePorcelain(out string) []Worktree {
 		switch key {
 		case "worktree":
 			ws = append(ws, Worktree{Path: filepath.FromSlash(val)}) // git prints slashes on Windows
-		case "HEAD", "branch", "bare", "detached":
+		case "branch", "bare", "detached":
 			if len(ws) == 0 {
 				continue
 			}
 			w := &ws[len(ws)-1]
 			switch key {
-			case "HEAD":
-				w.Head = val
 			case "branch":
 				w.Branch = strings.TrimPrefix(val, "refs/heads/")
 			case "bare":
@@ -109,7 +107,7 @@ func DefaultBranch(dir string) string {
 		return strings.TrimPrefix(out, "origin/")
 	}
 	for _, b := range []string{"main", "master"} {
-		if _, err := Run(dir, "show-ref", "--verify", "--quiet", "refs/heads/"+b); err == nil {
+		if refExists(dir, "refs/heads/"+b) {
 			return b
 		}
 	}
@@ -237,8 +235,19 @@ func AddExclude(dir string, patterns ...string) error {
 	if add.Len() == 0 {
 		return nil
 	}
+	text := add.String()
 	if len(old) > 0 && old[len(old)-1] != '\n' {
-		return os.WriteFile(file, append(old, []byte("\n"+add.String())...), 0o644)
+		text = "\n" + text
 	}
-	return os.WriteFile(file, append(old, add.String()...), 0o644)
+	// Append, never rewrite: worktrees of one repo share this file, and a concurrent rewrite could drop the
+	// user's lines. A race now only duplicates a line, which git ignores.
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(text); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

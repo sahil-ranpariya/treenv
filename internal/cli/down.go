@@ -3,6 +3,7 @@ package cli
 import (
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -55,7 +56,11 @@ func composeDown(env Env, target string, e *slots.Entry) {
 		return
 	}
 	for _, p := range e.Projects {
-		if err := compose.Down(filepath.Join(target, filepath.FromSlash(p.Dir)), p.Name); err != nil {
+		dir := filepath.Join(target, filepath.FromSlash(p.Dir))
+		if _, err := os.Stat(dir); err != nil {
+			dir = "" // folder not checked out (or gone): -p alone still finds the project's containers
+		}
+		if err := compose.Down(dir, p.Name); err != nil {
 			warnf(env, "%v", err)
 		}
 	}

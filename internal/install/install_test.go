@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -76,5 +77,26 @@ func TestRunFakeAndMissing(t *testing.T) {
 	w := Run(root, []Step{{".", []string{"nosuchtool", "x"}}}, &out)
 	if len(w) != 1 || !strings.Contains(w[0], "not found") {
 		t.Fatalf("got %v", w)
+	}
+}
+
+// A configured command with a relative path runs from the worktree, not from treenv's own folder.
+func TestRunRelativeCommandFromRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "scripts", "setup.sh"), []byte("#!/bin/sh\ntouch ran\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if w := Run(root, []Step{{".", []string{"./scripts/setup.sh"}}}, &out); len(w) != 0 {
+		t.Fatalf("unexpected warnings %v", w)
+	}
+	if _, err := os.Stat(filepath.Join(root, "ran")); err != nil {
+		t.Fatal(err)
 	}
 }

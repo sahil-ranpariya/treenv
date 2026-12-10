@@ -35,6 +35,9 @@ func TestFilesIncludesOverride(t *testing.T) {
 		{[]string{"docker-compose.yml"}, []string{"docker-compose.yml"}},
 		{[]string{"docker-compose.yml", "docker-compose.override.yaml"}, []string{"docker-compose.yml", "docker-compose.override.yaml"}},
 		{[]string{"compose.yaml", "docker-compose.yml"}, []string{"compose.yaml"}},
+		// Compose pairs any override name with the primary, and prefers .yml for docker-compose.
+		{[]string{"compose.yaml", "docker-compose.override.yml"}, []string{"compose.yaml", "docker-compose.override.yml"}},
+		{[]string{"docker-compose.yaml", "docker-compose.yml"}, []string{"docker-compose.yml"}},
 		{nil, nil},
 	}
 	for _, c := range cases {
@@ -62,6 +65,10 @@ func TestConfigArgsUsesSourceEnv(t *testing.T) {
 	want = []string{"compose", "--project-directory", dir, "-f", filepath.Join(dir, "compose.yaml"), "--profile", "*", "config", "--format", "json"}
 	if got := ConfigArgs(dir, []string{"compose.yaml"}, ""); !reflect.DeepEqual(got, want) {
 		t.Errorf("no env: got %v want %v", got, want)
+	}
+	abs := filepath.Join(t.TempDir(), "stack.yaml") // an absolute COMPOSE_FILE entry stays as is
+	if got := ConfigArgs(dir, []string{abs}, ""); got[4] != abs {
+		t.Errorf("absolute entry: got %v", got)
 	}
 }
 
@@ -107,6 +114,25 @@ func TestRenderIPv6HostIP(t *testing.T) {
 	got, err := RenderOverride([]Port{{Service: "a", HostIP: "::1", Published: "8080", Target: 80, Protocol: "tcp"}}, 1)
 	if err != nil || !strings.Contains(string(got), `- "[::1]:8180:80/tcp"`) {
 		t.Errorf("got %q %v", got, err)
+	}
+}
+
+// A port with a host IP but no host port ("127.0.0.1::9229") must stay on that IP, not open on all interfaces.
+func TestRenderKeepsHostIPWithoutPublished(t *testing.T) {
+	got, err := RenderOverride([]Port{
+		{Service: "a", Published: "3000", Target: 3000, Protocol: "tcp"},
+		{Service: "a", HostIP: "127.0.0.1", Target: 9229, Protocol: "tcp"},
+	}, 1)
+	if err != nil || !strings.Contains(string(got), `- "3100:3000/tcp"`) || !strings.Contains(string(got), `- "127.0.0.1::9229/tcp"`) {
+		t.Errorf("got %q %v", got, err)
+	}
+}
+
+func TestOwnVolumes(t *testing.T) {
+	anon := strings.Repeat("ab", 32)
+	got := ownVolumes("app-feat-a1b2c3", []string{"app-feat-a1b2c3_db", "shared_db", anon, "app-feat-a1b2c3-pg"})
+	if want := []string{"app-feat-a1b2c3_db", anon, "app-feat-a1b2c3-pg"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v want %v", got, want)
 	}
 }
 

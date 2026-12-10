@@ -20,7 +20,7 @@ for t in linux_amd64:linux-x64 linux_arm64:linux-arm64 darwin_amd64:darwin-x64 d
   mkdir -p "$dst"
   case $src in
     windows_*) unzip -q -j "$tmp/treenv_${ver}_$src.zip" treenv.exe -d "$dst" ;;
-    *) tar -xzf "$tmp/treenv_${ver}_$src.tar.gz" -C "$dst" treenv && chmod 0755 "$dst/treenv" ;;
+    *) tar -xzf "$tmp/treenv_${ver}_$src.tar.gz" -C "$dst" treenv; chmod 0755 "$dst/treenv" ;; # `;`: set -e ignores a failure left of &&
   esac
 done
 cp "$here/../LICENSE" "$here/LICENSE"

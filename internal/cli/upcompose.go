@@ -66,11 +66,11 @@ func composePorts(env Env, src, target string, projects []slots.Project, availab
 		if _, err := os.Stat(envFile); err != nil {
 			envFile = ""
 		}
-		srcFiles, err := sourceComposeFile(src, p.Dir)
+		srcFiles, sep, err := sourceComposeFile(src, p.Dir)
 		if err != nil {
 			return nil, nil, err
 		}
-		ps, err := compose.Published(dir, composeFileList(srcFiles, dir), envFile)
+		ps, err := compose.Published(dir, composeFileList(srcFiles, sep, dir), envFile)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", p.Dir, err)
 		}
@@ -80,18 +80,23 @@ func composePorts(env Env, src, target string, projects []slots.Project, availab
 	return published, bases, nil
 }
 
-// sourceComposeFile returns the COMPOSE_FILE set by the source folder's .env, or "".
-func sourceComposeFile(src, dir string) (string, error) {
+// sourceComposeFile returns the COMPOSE_FILE set by the source folder's .env ("" if unset) and the
+// separator Compose splits it on: that .env's COMPOSE_PATH_SEPARATOR, else the OS default.
+func sourceComposeFile(src, dir string) (files, sep string, err error) {
 	data, err := readOptional(filepath.Join(src, filepath.FromSlash(dir), ".env"))
-	v, _ := envfile.Parse(data).Get("COMPOSE_FILE")
-	return v, err
+	f := envfile.Parse(data)
+	files, _ = f.Get("COMPOSE_FILE")
+	if sep, _ = f.Get("COMPOSE_PATH_SEPARATOR"); sep == "" {
+		sep = compose.PathSeparator()
+	}
+	return files, sep, err
 }
 
 // composeFileList returns the files Compose loads in dir: the source's COMPOSE_FILE entries
 // (minus empty ones and treenv's override), else the folder's default files.
-func composeFileList(composeFile, dir string) []string {
+func composeFileList(composeFile, sep, dir string) []string {
 	var files []string
-	for _, f := range strings.Split(composeFile, compose.PathSeparator()) {
+	for _, f := range strings.Split(composeFile, sep) {
 		if f != "" && f != compose.OverrideFile {
 			files = append(files, f)
 		}
@@ -119,7 +124,6 @@ func downStale(env Env, stale map[int]*slots.Entry, available func() bool) {
 // isolateCompose writes each project's port override and the COMPOSE_* keys of its folder's .env.
 // It returns the shifted ports and their "<project> <service> <port>" display lines.
 func isolateCompose(env Env, src, target string, projects []slots.Project, published [][]compose.Port, slot int) (shifted []int, display []string, err error) {
-	sep := compose.PathSeparator()
 	for i, ps := range published {
 		p := projects[i]
 		envRel := path.Join(p.Dir, ".env")
@@ -136,17 +140,18 @@ func isolateCompose(env Env, src, target string, projects []slots.Project, publi
 			continue
 		}
 		dir := filepath.Join(target, filepath.FromSlash(p.Dir))
-		files, err := sourceComposeFile(src, p.Dir)
+		files, sep, err := sourceComposeFile(src, p.Dir)
 		if err != nil {
 			return nil, nil, err
 		}
+		list := composeFileList(files, sep, dir)
 		// Host ports come from the source's values; container ports from this worktree's own .env
 		// (just written), since `${PORT}:${PORT}` makes the app listen on the shifted port.
 		targetEnv := filepath.Join(dir, ".env")
 		if _, err := os.Stat(targetEnv); err != nil {
 			targetEnv = ""
 		}
-		resolved, err := compose.Published(dir, composeFileList(files, dir), targetEnv)
+		resolved, err := compose.Published(dir, list, targetEnv)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", p.Dir, err)
 		}
@@ -162,16 +167,17 @@ func isolateCompose(env Env, src, target string, projects []slots.Project, publi
 			return nil, nil, err
 		}
 
-		if files == "" {
-			files = strings.Join(compose.Files(dir), sep)
-		}
 		cur, err := readOptional(filepath.Join(target, filepath.FromSlash(envRel)))
 		if err != nil {
 			return nil, nil, err
 		}
 		f := envfile.Parse(cur)
 		f.Set("COMPOSE_PROJECT_NAME", p.Name)
-		f.Set("COMPOSE_FILE", files+sep+compose.OverrideFile)
+		join, _ := f.Get("COMPOSE_PATH_SEPARATOR") // what Compose splits on in this worktree
+		if join == "" {
+			join = compose.PathSeparator()
+		}
+		f.Set("COMPOSE_FILE", strings.Join(append(list, compose.OverrideFile), join))
 		if err := writeChanged(target, envRel, f.Bytes()); err != nil {
 			return nil, nil, err
 		}

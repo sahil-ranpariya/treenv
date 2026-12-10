@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Runs the bundled native treenv. shortcut: Node stays resident as the parent (~46 MB), upgrade to per-platform packages if that matters.
 const { spawn } = require('node:child_process');
+const os = require('node:os');
 const path = require('node:path');
 
 const platform = `${process.platform}-${process.arch}`;
@@ -19,9 +20,12 @@ child.on('error', (err) => {
 });
 child.on('exit', (code, signal) => {
   if (signal) {
-    // Die by the same signal so callers see the usual 128+n status.
+    // Die by the same signal so callers see the usual 128+n status. Node ignores some (SIGPIPE),
+    // so if that doesn't end us, exit with the code a shell would report. SIGUSR1 would start Node's
+    // debugger instead, so it is never re-raised.
     for (const sig of signals) process.removeAllListeners(sig);
-    process.kill(process.pid, signal);
+    process.exitCode = 128 + (os.constants.signals[signal] ?? 0);
+    if (signal !== 'SIGUSR1') process.kill(process.pid, signal);
     return;
   }
   process.exit(code ?? 1);

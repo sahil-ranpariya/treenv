@@ -9,7 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,10 +29,8 @@ type Port struct {
 
 // Available reports whether `docker compose` works (any version).
 func Available() bool {
-	if _, err := exec.LookPath("docker"); err != nil {
-		return false
-	}
-	return exec.Command("docker", "compose", "version", "--short").Run() == nil
+	_, err := Version()
+	return err == nil
 }
 
 // Version returns the trimmed output of `docker compose version --short`.
@@ -55,7 +53,11 @@ func VersionOK(short string) bool {
 	return err1 == nil && err2 == nil && (M > 2 || (M == 2 && m >= 24))
 }
 
-var primaries = []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}
+// Compose's own default and override file names, in its order (compose-go cli.DefaultFileNames).
+var (
+	primaries = []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}
+	overrides = []string{"compose.override.yml", "compose.override.yaml", "docker-compose.override.yml", "docker-compose.override.yaml"}
+)
 
 // IsComposeFile reports whether rel's basename is a primary Compose file.
 func IsComposeFile(rel string) bool {
@@ -73,21 +75,19 @@ func exists(p string) bool {
 	return err == nil && !st.IsDir()
 }
 
-// Files returns the basenames of the primary Compose file in dir (by
-// precedence) plus its override file if present; nil when there is no primary.
+// Files returns the basenames Compose loads by default in dir: the first primary file plus the first
+// override file, whatever its prefix; nil when there is no primary.
 func Files(dir string) []string {
 	for _, p := range primaries {
 		if !exists(filepath.Join(dir, p)) {
 			continue
 		}
-		files := []string{p}
-		base := strings.TrimSuffix(strings.TrimSuffix(p, ".yaml"), ".yml")
-		for _, ext := range []string{".yaml", ".yml"} {
-			if o := base + ".override" + ext; exists(filepath.Join(dir, o)) {
-				return append(files, o)
+		for _, o := range overrides {
+			if exists(filepath.Join(dir, o)) {
+				return []string{p, o}
 			}
 		}
-		return files
+		return []string{p}
 	}
 	return nil
 }
@@ -96,7 +96,10 @@ func Files(dir string) []string {
 func ConfigArgs(dir string, files []string, envFile string) []string {
 	args := []string{"compose", "--project-directory", dir}
 	for _, f := range files {
-		args = append(args, "-f", filepath.Join(dir, f))
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(dir, f)
+		}
+		args = append(args, "-f", f)
 	}
 	if envFile != "" {
 		args = append(args, "--env-file", envFile)
@@ -257,6 +260,7 @@ func RenderOverride(ports []Port, slot int) ([]byte, error) {
 				proto = "tcp"
 			}
 			spec := fmt.Sprintf("%d/%s", p.Target, proto)
+			host := "" // the published part; empty means a random host port
 			if p.Published != "" {
 				lo, hi, err := parseRange(p.Published)
 				if err != nil {
@@ -266,17 +270,20 @@ func RenderOverride(ports []Port, slot int) ([]byte, error) {
 				if hi > 65535 {
 					return nil, fmt.Errorf("service %s: port %s shifted by slot %d exceeds 65535", n, p.Published, slot)
 				}
-				host := strconv.Itoa(lo)
+				host = strconv.Itoa(lo)
 				if hi != lo {
 					host += "-" + strconv.Itoa(hi)
 				}
-				if p.HostIP != "" {
-					ip := p.HostIP
-					if strings.Contains(ip, ":") { // IPv6 needs brackets in short syntax
-						ip = "[" + ip + "]"
-					}
-					host = ip + ":" + host
+			}
+			// Keep host_ip even without a host port ("127.0.0.1::9229"), or the port opens on every interface.
+			if p.HostIP != "" {
+				ip := p.HostIP
+				if strings.Contains(ip, ":") { // IPv6 needs brackets in short syntax
+					ip = "[" + ip + "]"
 				}
+				host = ip + ":" + host
+			}
+			if host != "" {
 				spec = host + ":" + spec
 			}
 			fmt.Fprintf(&b, "      - %q\n", spec)
@@ -300,7 +307,7 @@ func Down(dir, project string) error {
 	return nil
 }
 
-// RemoveProjectVolumes deletes the volumes Compose created for project, found by its label.
+// RemoveProjectVolumes deletes the project's own volumes (see ownVolumes), found by Compose's project label.
 // It needs no compose file, so it works after the project's folder is gone.
 func RemoveProjectVolumes(project string) error {
 	var stderr bytes.Buffer
@@ -310,7 +317,7 @@ func RemoveProjectVolumes(project string) error {
 	if err != nil {
 		return fmt.Errorf("docker volume ls: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	ids := strings.Fields(string(out))
+	ids := ownVolumes(project, strings.Fields(string(out)))
 	if len(ids) == 0 {
 		return nil
 	}
@@ -320,10 +327,22 @@ func RemoveProjectVolumes(project string) error {
 	return nil
 }
 
+var anonymousVolume = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// ownVolumes keeps the volumes only this worktree uses: names containing the project name (which ends in a
+// per-worktree hash, e.g. <project>_db or ${COMPOSE_PROJECT_NAME}-pg) and anonymous ones. Compose also labels
+// a volume with any other custom `name:` for the project that created it, but other worktrees may reuse it.
+func ownVolumes(project string, names []string) []string {
+	var own []string
+	for _, n := range names {
+		if strings.Contains(n, project) || anonymousVolume.MatchString(n) {
+			own = append(own, n)
+		}
+	}
+	return own
+}
+
 // PathSeparator is the COMPOSE_PATH_SEPARATOR for this OS.
 func PathSeparator() string {
-	if runtime.GOOS == "windows" {
-		return ";"
-	}
-	return ":"
+	return string(os.PathListSeparator)
 }
