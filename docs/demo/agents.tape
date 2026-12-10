@@ -22,7 +22,7 @@ Set WaitTimeout 120s
 Source docs/demo/setup.tape
 
 Hide
-Type `clear; c "Works with your AI coding tool" "treenv init prints the hook for the tools in your repo: Claude Code's runs treenv new; Cursor, worktrunk, gtr run treenv up."` Enter
+Type `clear; c "Works with your AI coding tool" "treenv init prints the hook for each tool it finds, so every agent worktree gets its own ports."` Enter
 Wait
 Show
 Sleep 2.5s
@@ -38,7 +38,7 @@ Sleep 4s
 
 # End on an empty prompt so the GIF loops cleanly.
 Hide
-Type "clear" Enter
+Type "cd /tmp/demo/myapp; clear" Enter
 Wait
 Show
 Sleep 600ms
