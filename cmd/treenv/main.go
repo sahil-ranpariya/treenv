@@ -9,10 +9,10 @@
 // Usage:
 //
 //	treenv new <branch> [--base <ref>]   create a worktree and set it up
-//	treenv up [path]                     set up an existing worktree
+//	treenv up [--reinstall] [path]       set up an existing worktree
 //	treenv down [path]                   stop its containers and keep its data
 //	treenv rm [--force] <branch|path>    remove a worktree and its Compose volumes
-//	treenv ls                            list worktrees, slots and ports
+//	treenv ls [--json]                   list worktrees, slots and ports
 //	treenv init                          print hook snippets for your tools
 //
 // Full documentation: https://github.com/sahil-ranpariya/treenv#readme

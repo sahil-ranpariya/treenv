@@ -96,7 +96,7 @@ $ treenv rm feature/login
 
 `treenv rm` stops the worktree's containers, removes it with `git worktree remove` (deleting its ignored files too, such as an edited `.env`), then deletes its Compose volumes (its database data) and frees its slot. It keeps the branch, and refuses your main checkout or a worktree with uncommitted changes.
 
-Already have a worktree, or another tool made it? Run **`treenv up`** inside it. It's safe to run again at any time, and skips installs whose lockfile hasn't changed, so you can put it in a `"predev"` script.
+Already have a worktree, or another tool made it? Run **`treenv up`** inside it. It's safe to run again (it resets the ports it manages), and skips installs whose lockfile hasn't changed, so you can put it in a `"predev"` script.
 
 ## Commands
 
@@ -116,7 +116,7 @@ Already have a worktree, or another tool made it? Run **`treenv up`** inside it.
 
 ## A database per worktree
 
-If your repo has a compose file, each worktree gets its own Compose project and shifted host ports. Plain `docker compose up` then works in every worktree at once, each with its own containers and data. `treenv down` pauses a worktree and keeps its data.
+If your repo has a compose file, each worktree gets its own Compose project and shifted host ports. Plain `docker compose up` then works in every worktree at once, each with its own Compose project. A `container_name:` or a fixed or external volume name is still shared. `treenv down` pauses a worktree and keeps its data.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/sahil-ranpariya/treenv/main/docs/assets/compose.gif" alt="docker compose up in the main checkout and in feat/login runs two Postgres containers on 5432 and 5532; treenv down then stops the worktree's one">
@@ -172,7 +172,7 @@ This package bundles the native treenv binaries for macOS, Linux and Windows (x6
 
 ## Learn more
 
-[How it works](https://github.com/sahil-ranpariya/treenv#how-it-works) · [Hooks for every tool](https://github.com/sahil-ranpariya/treenv#hooks-for-your-tools) · [AI prompts](https://github.com/sahil-ranpariya/treenv#ai-prompts) · [Troubleshooting](https://github.com/sahil-ranpariya/treenv#troubleshooting) · [Report an issue](https://github.com/sahil-ranpariya/treenv/issues)
+[Documentation](https://sahil-ranpariya.github.io/treenv/) · [How it works](https://github.com/sahil-ranpariya/treenv#how-it-works) · [Hooks for every tool](https://github.com/sahil-ranpariya/treenv#hooks-for-your-tools) · [AI prompts](https://github.com/sahil-ranpariya/treenv#ai-prompts) · [Troubleshooting](https://github.com/sahil-ranpariya/treenv#troubleshooting) · [Report an issue](https://github.com/sahil-ranpariya/treenv/issues)
 
 Using treenv? [Show your setup in Discussions](https://github.com/sahil-ranpariya/treenv/discussions).
 
