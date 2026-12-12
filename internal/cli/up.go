@@ -60,8 +60,13 @@ func runUp(env Env, arg string) error {
 		return err
 	}
 	if target == src.Path {
-		fmt.Fprintln(env.Stdout, "source worktree: nothing to isolate")
-		runInstall(env, target, cfg, tracked)
+		steps := install.Steps(cfg.Install.Commands, tracked, readTarget(target))
+		msg := "source worktree: nothing to isolate"
+		if len(steps) > 0 { // installs can take minutes: say so, or it looks hung
+			msg += "; installing dependencies"
+		}
+		fmt.Fprintln(env.Stdout, msg)
+		runInstall(env, target, steps)
 		return nil
 	}
 	common, err := git.CommonDir(target)
@@ -155,7 +160,7 @@ func runUp(env Env, arg string) error {
 	if cfg, err = sourceInstall(env, cfg, src.Path); err != nil {
 		return err
 	}
-	runInstall(env, target, cfg, tracked)
+	runInstall(env, target, install.Steps(cfg.Install.Commands, tracked, readTarget(target)))
 	return nil
 }
 
@@ -218,12 +223,16 @@ func warnBusyPorts(env Env, ps []int) {
 	}
 }
 
-// runInstall installs dependencies. Their output goes to stderr so stdout stays machine-readable.
-func runInstall(env Env, target string, cfg config.Config, tracked []string) {
-	read := func(rel string) ([]byte, error) {
+// readTarget returns a reader for files under target (yarn.lock decides the yarn command), capped at 64 MiB.
+func readTarget(target string) func(rel string) ([]byte, error) {
+	return func(rel string) ([]byte, error) {
 		return safefile.Read(filepath.Join(target, filepath.FromSlash(rel)), 64<<20)
 	}
-	for _, w := range install.Run(target, install.Steps(cfg.Install.Commands, tracked, read), env.Stderr) {
+}
+
+// runInstall installs dependencies. Their output goes to stderr so stdout stays machine-readable.
+func runInstall(env Env, target string, steps []install.Step) {
+	for _, w := range install.Run(target, steps, env.Stderr) {
 		warnf(env, "%s", w)
 	}
 }

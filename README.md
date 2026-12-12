@@ -412,10 +412,10 @@ Exit codes: `0` success, `1` error, `2` wrong usage. Errors and warnings start w
 
 treenv only touches ports it can prove are local:
 
-- **`*PORT` keys:** `PORT`, `PGPORT`, or any key ending in `_PORT`, whose value is a port number, but only when the matching host key (`DB_HOST` for `DB_PORT`, `PGHOST` for `PGPORT`) is absent, empty, `localhost`, `127.0.0.1`, `0.0.0.0`, `::1` or `::`.
+- **`*PORT` keys:** `PORT`, `PGPORT`, or any key ending in `_PORT`, whose value is a port number, but only when the matching host key (`DB_HOST` for `DB_PORT`, `PGHOST` for `PGPORT`) is absent, empty, `localhost`, `host.docker.internal`, `127.0.0.1`, `0.0.0.0`, `::1` or `::`.
 - **Keys you list** in `extra_keys`, whatever their name.
 - **Compose host ports:** every published host port in a tracked compose file.
-- **Local URLs:** a `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or `[::]` URL in any env value whose port is one of the owned base ports above moves with it.
+- **Local URLs:** a `localhost`, `host.docker.internal`, `127.0.0.1`, `0.0.0.0`, `[::1]` or `[::]` URL in any env value whose port is one of the owned base ports above moves with it.
 
 | In the source's `.env` | In slot 1 | Why |
 |---|---|---|

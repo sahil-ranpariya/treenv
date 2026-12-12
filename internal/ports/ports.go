@@ -15,7 +15,7 @@ const maxPort = 65535
 
 var (
 	ownedKey = regexp.MustCompile(`^(PG|[A-Z0-9_]*_)?PORT$`) // PGPORT: libpq's own variable
-	localURL = regexp.MustCompile(`(^|[^A-Za-z0-9.-])(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d+)`)
+	localURL = regexp.MustCompile(`(^|[^A-Za-z0-9.-])(localhost|host\.docker\.internal|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d+)`)
 )
 
 // Shift returns base + slot*Step, or an error if the result exceeds 65535.
@@ -60,7 +60,7 @@ func Owned(env map[string]string, extraKeys, skipKeys []string) map[string]int {
 	return out
 }
 
-// ShiftURLs shifts the port of every local-host URL (localhost, 127.0.0.1, 0.0.0.0, [::1], [::])
+// ShiftURLs shifts the port of every local-host URL (localhost, host.docker.internal, 127.0.0.1, 0.0.0.0, [::1], [::])
 // whose port is in bases, adding slot*Step. Other hosts and ports are left unchanged.
 func ShiftURLs(value string, bases map[int]bool, slot int) (string, error) {
 	var b strings.Builder
@@ -85,7 +85,7 @@ func ShiftURLs(value string, bases map[int]bool, slot int) (string, error) {
 
 func isLocalHost(h string) bool {
 	switch h {
-	case "localhost", "127.0.0.1", "0.0.0.0", "::1", "::", "[::1]", "[::]":
+	case "localhost", "host.docker.internal", "127.0.0.1", "0.0.0.0", "::1", "::", "[::1]", "[::]":
 		return true
 	}
 	return false
