@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://sahil-ranpariya.github.io/treenv/">Docs</a> ·
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#see-it-in-action">Demos</a> ·
@@ -124,13 +125,13 @@ $ treenv rm feature/login     # stops its containers, removes the worktree, dele
 
 `live` means something is listening on that port right now. `treenv ls --json` prints the same for scripts and agents.
 
-Already have worktrees, or does another tool create them? Run **`treenv up`** inside any worktree instead of `treenv new`. It's safe to run again at any time.
+Already have worktrees, or does another tool create them? Run **`treenv up`** inside any worktree instead of `treenv new`. It's safe to run again at any time, though it resets the [ports it manages](#which-ports-treenv-owns).
 
 ## See it in action
 
 ### A database per worktree
 
-Each worktree gets its own Compose project and host ports, so plain `docker compose up` works in all of them at once. `treenv down` stops a worktree's containers and keeps its data.
+Each worktree gets its own Compose project and host ports, so plain `docker compose up` works in all of them at once. A fixed `container_name:` stops a second worktree from starting (Docker reports a name conflict), and a volume with a fixed `name:` or `external: true` is shared between worktrees. `treenv down` removes a worktree's containers and keeps its volumes.
 
 <img src="docs/assets/compose.gif" alt="docker compose up in the main checkout and in feat/login runs two Postgres containers on 5432 and 5532; treenv down then stops the worktree's one">
 
@@ -345,11 +346,11 @@ Never use --force without asking me, never delete worktree folders by hand, neve
 </details>
 
 <details>
-<summary><b>4. Pause a worktree but keep its data</b></summary>
+<summary><b>4. Stop a worktree's containers but keep its volumes</b></summary>
 
 ```text
 Stop the Docker Compose services of the worktree at <path> with `treenv down <path>`.
-Keep its data: don't run `docker compose down -v` and don't delete volumes.
+Keep its volumes: don't run `docker compose down -v` and don't delete volumes.
 If treenv warns that a port is still in use, tell me which process holds it (read-only checks
 such as `lsof -i :<port>` or `ss -ltnp`), but don't kill anything.
 Never use --force without asking me and never delete worktree folders by hand.
@@ -429,7 +430,7 @@ Docker Compose project and installed dependencies.
 - Parallel task: `treenv new <branch>`; work only inside the path it prints last.
 - A worktree created another way: run `treenv up` inside it before starting anything.
 - Overview of worktrees, slots, ports and what is live: `treenv ls` (`--json` to parse it).
-- Stop a worktree's containers but keep its data: `treenv down`.
+- Remove a worktree's containers but keep its volumes: `treenv down`.
 - Remove a finished worktree: `treenv rm <branch>`. Never delete worktree folders by hand and
   never add --force without asking.
 - Never hard-code ports; read them from the env files. Prefix Redis keys and queue names with `TREENV_NAME`. Don't edit the `# >>> treenv` block or
@@ -476,7 +477,7 @@ Where the values go:
 
 - Keys that already exist are rewritten in place; missing ones go in a block between `# >>> treenv` and `# <<< treenv`. Besides owned keys, treenv writes only those URL ports and the two `COMPOSE_*` keys.
 - Owned keys are recalculated on every `up`, so a hand edit to one is overwritten. A URL you edited by hand is left alone, unless it is exactly what treenv would write for another slot (the worktree's slot changed). To pin a key, add it to `skip_keys`.
-- **A committed env file is never modified.** Its overrides go in its `.local` sibling (`.env.development` → `.env.development.local`), the convention Vite, Next.js, dotenv-flow and Rails follow.
+- **A committed env file is never modified.** Its overrides go in its `.local` sibling (`.env.development` → `.env.development.local`), the convention Vite, Next.js, dotenv-flow and `dotenv-rails` follow.
 
 A port hard-coded in your app's source code can't be seen. Move it to an env file. The same goes for a local URL without a port (`postgres://…@localhost/app` uses the default 5432): write the port out (`localhost:5432`) so treenv can shift it.
 
@@ -526,7 +527,7 @@ TREENV_NAME=main
 REDIS_PREFIX=${TREENV_NAME}
 ```
 
-treenv doesn't create a root `.env` that isn't there (setup scripts often copy `.env.example` only when it's missing), so add one, even empty, to get the variables. To stop treenv writing a variable, add it to `skip_keys`.
+treenv doesn't create a root `.env` that isn't there (setup scripts often copy `.env.example` only when it's missing), so add one, even empty, to get the variables (for a root compose file, treenv creates it). To stop treenv writing a variable, add it to `skip_keys`.
 
 ## Where things live
 
@@ -543,7 +544,7 @@ treenv doesn't create a root `.env` that isn't there (setup scripts often copy `
 <details>
 <summary><code>treenv: warning: port 3100 is already in use</code></summary>
 
-Something else already listens on a port this worktree was given, often a dev server you started earlier. treenv never kills processes. Stop it yourself (`lsof -i :3100` or `ss -ltnp` shows what it is), or ignore the warning if it's this worktree's own server. The check only runs on a worktree's first `up`.
+Something else already listens on a port this worktree was given, often a dev server you started earlier. treenv never kills processes. Stop it yourself (`lsof -i :3100` or `ss -ltnp` shows what it is), or ignore the warning if it's this worktree's own server. `up` checks only on a worktree's first run; `down` and `rm` also warn about ports still in use.
 
 </details>
 
@@ -564,14 +565,14 @@ treenv's Compose override uses `!override`, which needs Compose 2.24. Update Doc
 <details>
 <summary><code>… .env is tracked; skipping Compose isolation for …</code></summary>
 
-Compose only reads a folder's `.env`, and treenv never edits committed files. Stop tracking it (`git rm --cached <dir>/.env` and add it to `.gitignore`), then run `treenv up` again.
+Compose only reads a folder's `.env`, and treenv never edits committed files. In your main checkout, run `git rm --cached <dir>/.env`, add it to `.gitignore` and commit both; merge that commit into the worktree's branch, then run `treenv up` again. Save the file's values first: merging or pulling that commit deletes `.env` in other worktrees and clones.
 
 </details>
 
 <details>
 <summary><code>… is committed; overrides written to ….local</code></summary>
 
-Expected: the committed file is left alone and the new ports went to its `.local` sibling. Vite, Next.js, dotenv-flow and Rails load `.local` files automatically. If your app uses plain `dotenv`, load the `.local` file too. For a committed `.envrc`, add `source_env_if_exists .envrc.local` to it so direnv picks up the overrides.
+Expected: the committed file is left alone and the new ports went to its `.local` sibling. Vite, Next.js, dotenv-flow and Rails with `dotenv-rails` load `.local` files automatically. If your app uses plain `dotenv`, load the `.local` file too. For a committed `.envrc`, add `source_env_if_exists .envrc.local` to it so direnv picks up the overrides.
 
 </details>
 
@@ -585,14 +586,14 @@ Expected: the committed file is left alone and the new ports went to its `.local
 <details>
 <summary><code>treenv: refusing to remove the source worktree</code></summary>
 
-The source worktree is your main checkout. treenv never removes it.
+The source worktree is the one with your default branch checked out, or else your main checkout. treenv never removes it.
 
 </details>
 
 <details>
 <summary><code>treenv rm</code> stopped the containers but git refused to remove the worktree</summary>
 
-Git refuses locked worktrees and worktrees with initialized submodules. treenv then keeps the volumes and the slot, so nothing is lost. Unlock it (`git worktree unlock <path>`) or deal with the submodules, then run `treenv rm` again.
+Git refuses locked worktrees and worktrees with initialized submodules. treenv then keeps the volumes and the slot, so nothing is lost. Unlock a locked one (`git worktree unlock <path>`) and run `treenv rm` again. Git only removes a worktree with submodules with `treenv rm --force`, which discards uncommitted changes, so commit and push them first.
 
 </details>
 

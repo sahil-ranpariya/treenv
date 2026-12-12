@@ -1,0 +1,14 @@
+# GitHub Pages site, built from main:/docs.
+title: treenv
+description: Per-worktree ports, .env files, Docker Compose and dependencies for git worktrees.
+url: https://sahil-ranpariya.github.io
+baseurl: /treenv
+theme: minima
+permalink: pretty
+plugins: [jekyll-seo-tag, jekyll-sitemap, jekyll-relative-links]
+header_pages: [install.md, quick-start.md, hooks.md, configuration.md, troubleshooting.md]
+defaults:
+  - scope: { path: "" }
+    values: { layout: page, image: /assets/social-preview.png }
+# Internal design notes and demo recording scripts are not part of the site.
+exclude: [superpowers, demo]
