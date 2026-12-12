@@ -318,6 +318,8 @@ Never use --force without asking me and never delete worktree folders by hand.
 I'm done with the branch <feature/my-task>. Remove its worktree with `treenv rm <feature/my-task>`.
 If treenv refuses because of uncommitted changes, stop and show me `git -C <path> status --short`;
 only re-run with --force if I explicitly say so.
+`treenv rm` deletes the worktree's ignored files too (an edited .env, a local database), so first
+list them with `git -C <path> status --short --ignored` and ask me whether anything needs saving.
 Never delete the worktree folder yourself and never run `git worktree remove` directly:
 `treenv rm` also deletes the worktree's Docker volumes and frees its slot.
 The branch itself is kept. Ask me whether to push it or delete it. Never kill processes.
@@ -341,7 +343,9 @@ This is the whole schema; unknown keys are an error:
 My goal: <e.g. "also shift VITE_HMR" / "never touch SMTP_PORT" / "don't run installs">.
 treenv reads `.treenv.toml` from the worktree it runs in, so make the change inside one worktree
 that treenv set up (not the main checkout), run `treenv up` in that same worktree to check it,
-and show me the output. Commit only if I ask.
+and show me the output. Custom install commands only run once the main checkout's `.treenv.toml`
+has the same ones, so until the change is on the default branch, a warning that installs were
+skipped is expected. Commit only if I ask.
 Never use --force without asking me, never delete worktree folders by hand, never kill processes.
 ```
 
@@ -397,7 +401,7 @@ Docker Compose project and installed dependencies.
 | `treenv new --stdin-json` | The same, reading `{"name": "<branch>", "cwd": "<repo dir>"}` from stdin (`cwd` is optional). Progress goes to stderr and stdout carries only the path, so it can serve as Claude Code's `WorktreeCreate` hook. |
 | `treenv up [path]` | Sets up the worktree containing `path` (default: the current folder). Safe to re-run. |
 | `treenv down [path]` | Stops the worktree's Compose projects (`docker compose down`, without `-v`). Keeps volumes, slot and env files, and warns about ports still in use. |
-| `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove`, and only if git succeeds deletes the worktree's volumes and frees its slot. A volume with a custom `name:` that doesn't include the worktree's project name is kept, since other worktrees may share it. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes files itself; keeps the branch. |
+| `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove` (which also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database), and only if git succeeds deletes the worktree's volumes and frees its slot. A volume with a custom `name:` that doesn't include the worktree's project name is kept, since other worktrees may share it. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes files itself; keeps the branch. |
 | `treenv ls` | Lists this repo's worktrees: path, branch, `source` / `slot N` / `-`, ports, Compose projects. |
 | `treenv init` | Prints hook snippets for the tools it detects (`.claude/`, `.cursor/`, `.codex/`, `.config/wt.toml`, `.gtrconfig`), or for all of them. Writes nothing. |
 | `treenv --version` | Prints the version. |
@@ -408,7 +412,7 @@ Exit codes: `0` success, `1` error, `2` wrong usage. Errors and warnings start w
 
 treenv only touches ports it can prove are local:
 
-- **`*PORT` keys:** `PORT`, or any key ending in `_PORT`, whose value is a port number, but only when the matching `*_HOST` key (`DB_HOST` for `DB_PORT`) is absent, empty, `localhost`, `127.0.0.1`, `0.0.0.0`, `::1` or `::`.
+- **`*PORT` keys:** `PORT`, `PGPORT`, or any key ending in `_PORT`, whose value is a port number, but only when the matching host key (`DB_HOST` for `DB_PORT`, `PGHOST` for `PGPORT`) is absent, empty, `localhost`, `127.0.0.1`, `0.0.0.0`, `::1` or `::`.
 - **Keys you list** in `extra_keys`, whatever their name.
 - **Compose host ports:** every published host port in a tracked compose file.
 - **Local URLs:** a `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or `[::]` URL in any env value whose port is one of the owned base ports above moves with it.
@@ -425,10 +429,10 @@ treenv only touches ports it can prove are local:
 Where the values go:
 
 - Keys that already exist are rewritten in place; missing ones go in a block between `# >>> treenv` and `# <<< treenv`. Besides owned keys, treenv writes only those URL ports and the two `COMPOSE_*` keys.
-- Owned keys are recalculated on every `up`, so a hand edit to one is overwritten. A URL you edited by hand is left alone. To pin a key, add it to `skip_keys`.
+- Owned keys are recalculated on every `up`, so a hand edit to one is overwritten. A URL you edited by hand is left alone, unless it is exactly what treenv would write for another slot (the worktree's slot changed). To pin a key, add it to `skip_keys`.
 - **A committed env file is never modified.** Its overrides go in its `.local` sibling (`.env.development` → `.env.development.local`), the convention Vite, Next.js, dotenv-flow and Rails follow.
 
-A port hard-coded in your app's source code can't be seen. Move it to an env file.
+A port hard-coded in your app's source code can't be seen. Move it to an env file. The same goes for a local URL without a port (`postgres://…@localhost/app` uses the default 5432): write the port out (`localhost:5432`) so treenv can shift it.
 
 ## Configuration
 
@@ -442,6 +446,8 @@ skip_keys  = ["DB_PORT"]    # never shift these keys: the way to pin a value
 [install]
 commands = [["pnpm", "install"]]   # replaces lockfile detection; runs at the worktree root. [] turns installs off
 ```
+
+Port settings come from the worktree's own `.treenv.toml`. `install.commands` only run if the main checkout's `.treenv.toml` has the same commands: otherwise treenv warns and skips installs, so a branch (a pull request, say) can't choose what runs on your machine. If the main checkout has `commands = []`, installs are off in every worktree. Commit command changes to your default branch.
 
 Unknown keys are an error, so a typo fails loudly:
 
@@ -544,6 +550,17 @@ Another treenv command is updating the slot registry. Wait a moment and retry. A
 That only happens with a manually downloaded archive, because the binaries aren't notarized yet. Allow it in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /path/to/treenv`. Installing with Homebrew or npm avoids this.
 
 </details>
+
+## Security
+
+treenv runs on branches you didn't write: a pull request you check out, or a worktree your AI agent creates. What it does with them:
+
+- **Installs run the branch's code.** `npm ci`, `pnpm install`, `bundle install` and the like run the branch's own package scripts, as they would if you ran them. Only create worktrees for branches you'd run.
+- **Custom commands come from your main checkout.** A branch's `install.commands` run only if your main checkout's `.treenv.toml` has the same ones, and where your main checkout turns installs off (`commands = []`) a branch can't turn them back on. The commands still run in the branch's checkout, so a script they call (`./bin/setup`) is the branch's version.
+- **Your secrets stay out of git.** Copied env files are hidden from `git status`; if a branch's `.gitignore` would show one, treenv doesn't copy it. treenv never writes through a symlink, never writes a tracked file, and refuses names that could add lines to `.git/info/exclude`.
+- **`rm` deletes data, by design.** It deletes the worktree's Compose volumes and, through `git worktree remove`, its ignored files (an edited `.env`, a local SQLite database). It keeps a volume with a custom `name:` or `external: true`, since every worktree shares those.
+
+Found a vulnerability? Report it privately through [GitHub's security advisories](https://github.com/sahil-ranpariya/treenv/security/advisories/new), not in a public issue.
 
 ## Uninstall
 

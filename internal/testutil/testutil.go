@@ -17,7 +17,8 @@ func init() {
 		"GIT_CONFIG_GLOBAL":   os.DevNull,
 		"GIT_CONFIG_NOSYSTEM": "1",
 		// Git's default ignore/attributes files live under $XDG_CONFIG_HOME/git even without config.
-		"XDG_CONFIG_HOME":     filepath.Join(os.TempDir(), "treenv-test-no-xdg-config"),
+		// Under the user's cache dir, not the shared temp dir, where another user could create them first.
+		"XDG_CONFIG_HOME":     filepath.Join(userCacheDir(), "treenv-test-no-xdg-config"),
 		"LC_ALL":              "C",
 		"GIT_AUTHOR_NAME":     "treenv",
 		"GIT_AUTHOR_EMAIL":    "treenv@example.com",
@@ -26,6 +27,13 @@ func init() {
 	} {
 		os.Setenv(k, v)
 	}
+}
+
+func userCacheDir() string {
+	if d, err := os.UserCacheDir(); err == nil {
+		return d
+	}
+	return os.TempDir()
 }
 
 // Repo creates <tmp>/repo with one commit "init" on branch main.

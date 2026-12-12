@@ -6,15 +6,18 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/sahil-ranpariya/treenv/internal/envfile"
+	"github.com/sahil-ranpariya/treenv/internal/safefile"
 )
 
 // OverrideFile is the generated Compose override written next to the project.
@@ -72,7 +75,7 @@ func IsComposeFile(rel string) bool {
 
 func exists(p string) bool {
 	st, err := os.Stat(p)
-	return err == nil && !st.IsDir()
+	return err == nil && st.Mode().IsRegular() // a symlink to a device would hang `compose config`
 }
 
 // Files returns the basenames Compose loads by default in dir: the first primary file plus the first
@@ -142,14 +145,23 @@ func ParsePorts(configJSON []byte) ([]Port, error) {
 	return out, nil
 }
 
-// Published runs `docker compose config` and returns the parsed ports.
-func Published(dir string, files []string, envFile string) ([]Port, error) {
+// Published runs `docker compose config` and returns the parsed ports. vars replace the shell's
+// values of those variables.
+func Published(dir string, files []string, envFile string, vars map[string]string) ([]Port, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("docker", ConfigArgs(dir, files, envFile)...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// Shell variables beat --env-file in Compose; a shifted one exported by direnv would shift twice.
-	if data, err := os.ReadFile(envFile); err == nil { // envFile "" fails to read
-		cmd.Env = withoutVars(os.Environ(), envfile.Parse(data).Map())
+	drop := map[string]string{}
+	if data, err := safefile.Read(envFile, 1<<20); err == nil { // envFile "" fails to read
+		drop = envfile.Parse(data).Map()
+	}
+	maps.Copy(drop, vars)
+	if len(drop) > 0 {
+		cmd.Env = withoutVars(os.Environ(), drop)
+		for _, k := range slices.Sorted(maps.Keys(vars)) {
+			cmd.Env = append(cmd.Env, k+"="+vars[k])
+		}
 	}
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("docker compose config: %w: %s", err, strings.TrimSpace(stderr.String()))

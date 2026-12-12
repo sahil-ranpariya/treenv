@@ -78,7 +78,7 @@ $ treenv ls
 $ treenv rm feature/login
 ```
 
-`treenv rm` stops the worktree's containers, removes it with `git worktree remove`, then deletes its Compose volumes (its database data) and frees its slot. It keeps the branch, and refuses your main checkout or a worktree with uncommitted changes.
+`treenv rm` stops the worktree's containers, removes it with `git worktree remove` (deleting its ignored files too, such as an edited `.env`), then deletes its Compose volumes (its database data) and frees its slot. It keeps the branch, and refuses your main checkout or a worktree with uncommitted changes.
 
 Already have a worktree, or another tool made it? Run **`treenv up`** inside it. It's safe to run again at any time.
 

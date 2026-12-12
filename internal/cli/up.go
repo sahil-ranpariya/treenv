@@ -17,6 +17,7 @@ import (
 	"github.com/sahil-ranpariya/treenv/internal/install"
 	"github.com/sahil-ranpariya/treenv/internal/names"
 	"github.com/sahil-ranpariya/treenv/internal/ports"
+	"github.com/sahil-ranpariya/treenv/internal/safefile"
 	"github.com/sahil-ranpariya/treenv/internal/slots"
 )
 
@@ -82,7 +83,7 @@ func runUp(env Env, arg string) error {
 		})
 	}
 	available := sync.OnceValue(compose.Available) // Docker is looked up only when there is Compose work
-	published, composeBases, err := composePorts(env, src.Path, target, checkedOut(), available)
+	published, composeBases, err := composePorts(env, src.Path, target, checkedOut(), available, cfg)
 	if err != nil {
 		return err
 	}
@@ -98,11 +99,19 @@ func runUp(env Env, arg string) error {
 		_, e := r.Find(target)
 		fresh = e == nil
 		var err error
-		if slot, err = r.Allocate(target, common); err == nil {
-			keepProjectNames(projects, r.Slots[slot].Projects)
-			r.Slots[slot].Projects = projects
+		if slot, err = r.Allocate(target, common); err != nil {
+			return err
 		}
-		return err
+		keepProjectNames(projects, r.Slots[slot].Projects)
+		// rm deletes volumes by project name: a branch crafted to share another worktree's name
+		// (the hash is short) must not get it.
+		for _, p := range projects {
+			if other := projectUser(r, target, p.Name); other != "" {
+				return fmt.Errorf("compose project %s is already used by %s", p.Name, other)
+			}
+		}
+		r.Slots[slot].Projects = projects
+		return nil
 	})
 	if err != nil {
 		return err
@@ -143,8 +152,50 @@ func runUp(env Env, arg string) error {
 	for _, d := range display {
 		fmt.Fprintln(env.Stdout, d)
 	}
+	if cfg, err = sourceInstall(env, cfg, src.Path); err != nil {
+		return err
+	}
 	runInstall(env, target, cfg, tracked)
 	return nil
+}
+
+// sourceInstall applies the main checkout's say over installs: a branch's .treenv.toml must not run
+// commands of its own choosing on `treenv new`, nor turn installs back on where the main checkout
+// turned them off. A branch can always turn them off.
+func sourceInstall(env Env, cfg config.Config, src string) (config.Config, error) {
+	c := cfg.Install.Commands
+	if c != nil && len(*c) == 0 {
+		return cfg, nil
+	}
+	srcCfg, err := config.Load(src)
+	if err != nil {
+		return cfg, err
+	}
+	s := srcCfg.Install.Commands
+	switch {
+	case c != nil && (s == nil || !slices.EqualFunc(*c, *s, slices.Equal)):
+		warnf(env, "install.commands in this worktree's .treenv.toml aren't the main checkout's; skipping installs (run them yourself if you trust this branch)")
+		off := [][]string{}
+		cfg.Install.Commands = &off
+	case c == nil && s != nil && len(*s) == 0:
+		cfg.Install.Commands = s
+	}
+	return cfg, nil
+}
+
+// projectUser returns the path of a worktree other than path whose entry lists Compose project name, or "".
+func projectUser(r *slots.Registry, path, name string) string {
+	for _, e := range r.Slots {
+		if e == nil || e.Path == path {
+			continue
+		}
+		for _, p := range e.Projects {
+			if p.Name == name {
+				return e.Path
+			}
+		}
+	}
+	return ""
 }
 
 // folderExists reports whether path may still exist. Only a missing folder frees a slot;
@@ -169,7 +220,9 @@ func warnBusyPorts(env Env, ps []int) {
 
 // runInstall installs dependencies. Their output goes to stderr so stdout stays machine-readable.
 func runInstall(env Env, target string, cfg config.Config, tracked []string) {
-	read := func(rel string) ([]byte, error) { return os.ReadFile(filepath.Join(target, filepath.FromSlash(rel))) }
+	read := func(rel string) ([]byte, error) {
+		return safefile.Read(filepath.Join(target, filepath.FromSlash(rel)), 64<<20)
+	}
 	for _, w := range install.Run(target, install.Steps(cfg.Install.Commands, tracked, read), env.Stderr) {
 		warnf(env, "%s", w)
 	}

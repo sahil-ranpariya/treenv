@@ -176,3 +176,22 @@ func TestDirtyUntrackedWithShowUntrackedNo(t *testing.T) {
 		t.Errorf("untracked file: dirty=%v err=%v, want true", d, err)
 	}
 }
+
+// A committed folder named ":x" must not be checked as "x" (pathspec magic), nor "*" match as a glob:
+// writeChanged trusts IsTracked to refuse tracked files.
+func TestTrackedIgnoredAreLiteral(t *testing.T) {
+	r := testutil.Repo(t)
+	testutil.Write(t, r, ".gitignore", "/dist/\n")
+	testutil.Write(t, r, "x/f", "1\n")
+	testutil.Commit(t, r, "x")
+	if IsTracked(r, ":x/f") || IsTracked(r, "x/*") || !IsTracked(r, "x/f") {
+		t.Errorf("IsTracked :x/f=%v x/*=%v x/f=%v", IsTracked(r, ":x/f"), IsTracked(r, "x/*"), IsTracked(r, "x/f"))
+	}
+	// On macOS and Windows "X/F" opens the tracked "x/f", so it must count as tracked.
+	if !IsTracked(r, "X/F") {
+		t.Error("IsTracked is case-sensitive")
+	}
+	if IsIgnored(r, ":dist/a") || !IsIgnored(r, "dist/a") {
+		t.Errorf("IsIgnored :dist/a=%v dist/a=%v", IsIgnored(r, ":dist/a"), IsIgnored(r, "dist/a"))
+	}
+}

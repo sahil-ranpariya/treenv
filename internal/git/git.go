@@ -154,15 +154,18 @@ func LsFiles(dir string, args ...string) ([]string, error) {
 	return files, nil
 }
 
-// IsTracked reports whether rel is tracked in dir's index.
+// IsTracked reports whether rel is tracked in dir's index. rel is literal (a committed ":x" folder must
+// not be read as pathspec magic for "x", nor "*" as a glob) and case-insensitive: on macOS and Windows a
+// tracked ".ENV.local" is the file treenv would write as ".env.local".
 func IsTracked(dir, rel string) bool {
-	_, err := Run(dir, "ls-files", "--error-unmatch", "--", rel)
+	_, err := Run(dir, "ls-files", "--error-unmatch", "--", ":(literal,icase)"+rel)
 	return err == nil
 }
 
-// IsIgnored reports whether rel is ignored by gitignore rules.
+// IsIgnored reports whether rel is ignored by gitignore rules. check-ignore refuses --literal-pathspecs;
+// the "./" prefix stops a leading ":" from being read as pathspec magic.
 func IsIgnored(dir, rel string) bool {
-	_, err := Run(dir, "check-ignore", "-q", "--", rel)
+	_, err := Run(dir, "check-ignore", "-q", "--", "./"+rel)
 	return err == nil
 }
 
@@ -208,7 +211,13 @@ func Dirty(dir string) (bool, error) {
 }
 
 // AddExclude appends the missing patterns to <CommonDir>/info/exclude, shared by all worktrees.
+// A pattern with a line break is refused: it would add lines of its own (a bare "*" hides every file).
 func AddExclude(dir string, patterns ...string) error {
+	for _, p := range patterns {
+		if strings.ContainsAny(p, "\r\n") {
+			return fmt.Errorf("refusing to add %q to info/exclude: it contains a line break", p)
+		}
+	}
 	common, err := CommonDir(dir)
 	if err != nil {
 		return err

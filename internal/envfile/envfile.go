@@ -137,8 +137,22 @@ func (f *File) Map() map[string]string {
 	return m
 }
 
-// Set rewrites every occurrence of key in place, or appends it to the managed block.
-func (f *File) Set(key, value string) {
+// Quote returns the quote ("", `"` or `'`) around the value of the last occurrence of key.
+func (f *File) Quote(key string) string {
+	for i := len(f.lines) - 1; i >= 0; i-- {
+		if l := f.lines[i]; l.isAssign && l.key == key {
+			return l.quote
+		}
+	}
+	return ""
+}
+
+// Set rewrites every occurrence of key in place, or appends it unquoted to the managed block.
+func (f *File) Set(key, value string) { f.SetQuoted(key, value, "") }
+
+// SetQuoted is Set, but an appended line wraps value in quote ("", `"` or `'`), so a value copied from a
+// quoted line keeps its meaning ("#" or "$(...)" inside it). Existing lines keep their own quote.
+func (f *File) SetQuoted(key, value, quote string) {
 	found := false
 	for _, l := range f.lines {
 		if l.isAssign && l.key == key {
@@ -150,7 +164,7 @@ func (f *File) Set(key, value string) {
 	if found {
 		return
 	}
-	nl := parseLine(key + "=" + value + f.eol)
+	nl := parseLine(key + "=" + quote + value + quote + f.eol)
 	begin, end := f.block()
 	if begin < 0 {
 		f.appendBlockStart()

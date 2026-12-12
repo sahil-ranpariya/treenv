@@ -54,6 +54,10 @@ func runRm(env Env, arg string, force bool) error {
 		if path == "" {
 			return fmt.Errorf("no worktree for %q", arg)
 		}
+		// Without its .git file the folder resolves to the worktree around it, which must not be removed instead.
+		if !isWorktreeRoot(path) {
+			return fmt.Errorf("%s is not a worktree root (its .git file is missing?); run `git worktree prune` or remove it by hand", path)
+		}
 	}
 	target, src, _, err := resolveWorktree(env, path)
 	if err != nil {
@@ -87,6 +91,10 @@ func runRm(env Env, arg string, force bool) error {
 	}
 	if e != nil && len(e.Projects) > 0 && compose.Available() {
 		for _, p := range e.Projects {
+			if other := projectUser(reg, target, p.Name); other != "" {
+				warnf(env, "keeping the volumes of Compose project %s: %s uses it too", p.Name, other)
+				continue
+			}
 			if err := compose.RemoveProjectVolumes(p.Name); err != nil {
 				warnf(env, "%v", err)
 			}

@@ -14,7 +14,7 @@ const Step = 100
 const maxPort = 65535
 
 var (
-	ownedKey = regexp.MustCompile(`^([A-Z0-9_]*_)?PORT$`)
+	ownedKey = regexp.MustCompile(`^(PG|[A-Z0-9_]*_)?PORT$`) // PGPORT: libpq's own variable
 	localURL = regexp.MustCompile(`(^|[^A-Za-z0-9.-])(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d+)`)
 )
 
