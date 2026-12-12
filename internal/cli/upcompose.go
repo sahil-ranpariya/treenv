@@ -143,10 +143,14 @@ func composeFileList(composeFile, sep, dir string) []string {
 	return files
 }
 
-// downStale stops the Compose projects of freed stale slots, keeping volumes. Failures are warnings.
-func downStale(env Env, stale map[int]*slots.Entry, available func() bool) {
+// downStale stops the Compose projects of freed stale slots, keeping volumes, except those a
+// worktree still uses (it was moved). Failures are warnings.
+func downStale(env Env, stale map[int]*slots.Entry, available func() bool, inUse func(slots.Project) bool) {
 	for _, e := range stale {
 		for _, p := range e.Projects {
+			if inUse(p) {
+				continue
+			}
 			if !available() {
 				return
 			}
