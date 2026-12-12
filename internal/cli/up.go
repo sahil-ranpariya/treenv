@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -123,7 +124,9 @@ func runUp(env Env, arg string, reinstall bool) error {
 	var stale map[int]*slots.Entry
 	var stored []slots.Project // projects, plus those of folders this branch no longer tracks
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
+		orphaned := followOwners(r, target)
 		stale = r.Stale(folderExists)
+		maps.Copy(stale, orphaned)
 		for s := range stale {
 			r.Release(s)
 		}
