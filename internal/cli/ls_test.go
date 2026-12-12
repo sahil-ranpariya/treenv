@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -147,5 +151,104 @@ func TestReadmeHasSnippets(t *testing.T) {
 		if !strings.Contains(readme, s.Text) {
 			t.Errorf("README lacks the %s snippet", s.Tool)
 		}
+	}
+}
+
+func TestParsePort(t *testing.T) {
+	tests := []struct {
+		display string
+		want    lsPort
+		ok      bool
+	}{
+		{".env PORT=3100", lsPort{File: ".env", Key: "PORT", Port: 3100, URL: "http://localhost:3100"}, true},
+		{"my app/.env.local VITE_PORT=5273", lsPort{File: "my app/.env.local", Key: "VITE_PORT", Port: 5273, URL: "http://localhost:5273"}, true},
+		{".env APP_PORT=8180", lsPort{File: ".env", Key: "APP_PORT", Port: 8180, URL: "http://localhost:8180"}, true},
+		{".env DB_PORT=5532", lsPort{File: ".env", Key: "DB_PORT", Port: 5532}, true},
+		{".env REDIS_PORT=6479", lsPort{File: ".env", Key: "REDIS_PORT", Port: 6479}, true},
+		{".env PGPORT=5532", lsPort{File: ".env", Key: "PGPORT", Port: 5532}, true},
+		{"repo-feat-1a2b3c db 5532", lsPort{Project: "repo-feat-1a2b3c", Service: "db", Port: 5532}, true},
+		{"nonsense", lsPort{}, false},
+		{".env PORT=abc", lsPort{}, false},
+	}
+	for _, tt := range tests {
+		got, ok := parsePort(tt.display)
+		if ok != tt.ok || ok && got != tt.want {
+			t.Errorf("parsePort(%q) = %+v, %v; want %+v, %v", tt.display, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// A dev server on localhost only must count: macOS and Windows let a wildcard bind succeed beside it.
+func TestPortBusyOnLoopbackOnly(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "::1", ""} {
+		l, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+		if err != nil {
+			t.Logf("no %q here: %v", host, err)
+			continue
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		if !portBusy(port) {
+			t.Errorf("%q: port %d reported free while listening", host, port)
+		}
+		l.Close()
+		if portBusy(port) {
+			t.Errorf("%q: port %d reported busy after closing", host, port)
+		}
+	}
+}
+
+// lsFixture registers wt with a live app port, a database port that is down and a Compose port.
+func lsFixture(t *testing.T) (src, wt, wt2, sd string, live int) {
+	t.Helper()
+	src, wt, wt2 = setupRepo(t)
+	testutil.Git(t, wt2, "checkout", "--detach")
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	live = l.Addr().(*net.TCPAddr).Port
+	sd = t.TempDir()
+	if err := slots.Update(sd, func(r *slots.Registry) error {
+		r.Slots[1] = &slots.Entry{Path: wt, Projects: []slots.Project{{Name: "wt-proj", Dir: "."}},
+			Ports: []string{".env PORT=" + strconv.Itoa(live), "apps/web/.env DB_PORT=1", "wt-proj db 2"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return src, wt, wt2, sd, live
+}
+
+func TestLsJSON(t *testing.T) {
+	src, wt, wt2, sd, live := lsFixture(t)
+	code, out, errs := runCmd(t, src, sd, "ls", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	n := float64(live)
+	want := []map[string]any{
+		{"path": src, "branch": "main", "role": "source", "slot": 0.0, "ports": []any{}, "projects": []any{}},
+		{"path": wt, "branch": "feat", "role": "slot", "slot": 1.0, "projects": []any{"wt-proj"}, "ports": []any{
+			map[string]any{"port": n, "live": true, "file": ".env", "key": "PORT", "url": "http://localhost:" + strconv.Itoa(live)},
+			map[string]any{"port": 1.0, "live": false, "file": "apps/web/.env", "key": "DB_PORT"},
+			map[string]any{"port": 2.0, "live": false, "project": "wt-proj", "service": "db"},
+		}},
+		{"path": wt2, "branch": "", "role": "-", "slot": 0.0, "ports": []any{}, "projects": []any{}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got:\n%s", out)
+	}
+}
+
+func TestLsShowsURLsAndLiveness(t *testing.T) {
+	src, _, _, sd, live := lsFixture(t)
+	_, out, _ := runCmd(t, src, sd, "ls")
+	want := "http://localhost:" + strconv.Itoa(live) + " live, apps/web/.env DB_PORT=1 down, db 2 down"
+	if !strings.Contains(out, want) {
+		t.Errorf("want %q in:\n%s", want, out)
 	}
 }

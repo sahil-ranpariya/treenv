@@ -71,38 +71,43 @@ func copyEnvFiles(env Env, src, target string) error {
 		return err
 	}
 	for _, rel := range rels {
-		dst := filepath.Join(target, filepath.FromSlash(rel))
-		if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if outsideTarget(target, rel) {
-			warnf(env, "%s is outside the worktree (symlinked folder); leaving it alone", rel)
-			continue
-		}
-		from := filepath.Join(src, filepath.FromSlash(rel))
-		fi, err := os.Stat(from)
-		if err != nil {
-			return err
-		}
-		data, err := safefile.Read(from, maxEnvFile)
-		if err != nil {
-			return err
-		}
-		if err := excludeIfVisible(target, rel); errors.Is(err, errVisible) {
-			warnf(env, "%v; not copying it", err)
-			continue
-		} else if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
-		}
-		// Mode is the source's permission bits minus umask, like cp.
-		if err := os.WriteFile(dst, data, fi.Mode().Perm()); err != nil {
+		if err := copyMissing(env, src, target, rel, maxEnvFile); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// copyMissing copies src's rel to target unless something is already there, hiding it from git.
+func copyMissing(env Env, src, target, rel string, max int64) error {
+	dst := filepath.Join(target, filepath.FromSlash(rel))
+	if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if outsideTarget(target, rel) {
+		warnf(env, "%s is outside the worktree (symlinked folder); leaving it alone", rel)
+		return nil
+	}
+	from := filepath.Join(src, filepath.FromSlash(rel))
+	fi, err := os.Stat(from)
+	if err != nil {
+		return err
+	}
+	data, err := safefile.Read(from, max)
+	if err != nil {
+		return err
+	}
+	if err := excludeIfVisible(target, rel); errors.Is(err, errVisible) {
+		warnf(env, "%v; not copying it", err)
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	// Mode is the source's permission bits minus umask, like cp.
+	return os.WriteFile(dst, data, fi.Mode().Perm())
 }
 
 // errVisible: a file treenv would create stays visible to git, so `git add -A` would commit it.

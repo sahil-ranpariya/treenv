@@ -83,6 +83,12 @@ func CommonDir(dir string) (string, error) {
 	return filepath.FromSlash(out), err
 }
 
+// Dir returns the worktree's own absolute git directory; git deletes it with the worktree.
+func Dir(dir string) (string, error) {
+	out, err := Run(dir, "rev-parse", "--absolute-git-dir")
+	return filepath.FromSlash(out), err
+}
+
 // repoRoot is the common dir's parent when it is .git or .bare, else the common dir itself.
 func repoRoot(commonDir string) string {
 	if b := filepath.Base(commonDir); b == ".git" || b == ".bare" {

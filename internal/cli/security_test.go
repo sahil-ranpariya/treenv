@@ -331,3 +331,69 @@ func TestUpMainInstallsOffWins(t *testing.T) {
 		t.Error("npm ran although the main checkout turned installs off")
 	}
 }
+
+// What gets copied from the main checkout is the main checkout's choice: a branch's .worktreeinclude is ignored.
+func TestUpIgnoresBranchWorktreeInclude(t *testing.T) {
+	src, wt, _ := setupRepo(t)
+	testutil.Write(t, wt, ".worktreeinclude", "*\n")
+	testutil.Commit(t, wt, "take everything")
+	testutil.Write(t, src, ".gitignore", "/.env\n/apps/web/.env\n/.npmrc\n/secret.key\n")
+	testutil.Write(t, src, "secret.key", "k\n")
+	testutil.Write(t, src, ".npmrc", "token\n")
+	sd := t.TempDir()
+	mustUp(t, wt, sd)
+	if exists(t, wt, "secret.key") || exists(t, wt, ".npmrc") {
+		t.Fatal("a branch's .worktreeinclude copied files")
+	}
+	testutil.Write(t, src, ".worktreeinclude", ".npmrc\n")
+	mustUp(t, wt, sd)
+	if !exists(t, wt, ".npmrc") || exists(t, wt, "secret.key") {
+		t.Error("want exactly what the main checkout's .worktreeinclude names")
+	}
+}
+
+// A branch that un-ignores a listed file must not get it: `git add -A` would commit it.
+func TestUpWontCopyIncludeTheBranchUnignores(t *testing.T) {
+	src, wt := includeRepo(t, ".npmrc\n", ".npmrc\n.env\n")
+	testutil.Write(t, src, ".npmrc", "token\n")
+	testutil.Write(t, wt, ".gitignore", "/apps/web/.env\n!/.env\n!.npmrc\n")
+	testutil.Commit(t, wt, "unignore")
+	code, _, errs := runCmd(t, wt, t.TempDir(), "up")
+	if code != 0 || !strings.Contains(errs, ".npmrc would be visible to git") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if n := strings.Count(errs, ".env would be visible to git"); n != 1 {
+		t.Errorf("want the .env warning once, got %d:\n%s", n, errs)
+	}
+	if exists(t, wt, ".npmrc") || exists(t, wt, ".env") {
+		t.Error("copied a file git would show")
+	}
+}
+
+// A branch's symlinked folder or symlinked file must not move a copy outside the worktree.
+func TestUpWorktreeIncludeNeverWritesThroughSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs symlinks")
+	}
+	src, wt := includeRepo(t, "*.local.json\n.npmrc\n", "*.local.json\n.npmrc\n")
+	testutil.Write(t, src, "config/x.local.json", "secret\n")
+	testutil.Write(t, src, ".npmrc", "token\n")
+	outside := filepath.Join(filepath.Dir(src), "outside")
+	if err := os.Mkdir(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(wt, "config")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "npmrc"), filepath.Join(wt, ".npmrc")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Commit(t, wt, "symlinks")
+	code, _, errs := runCmd(t, wt, t.TempDir(), "up")
+	if code != 0 || !strings.Contains(errs, "config/x.local.json is outside the worktree") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if got := snapshot(t, outside); len(got) != 0 {
+		t.Fatalf("written outside the worktree: %v", got)
+	}
+}
