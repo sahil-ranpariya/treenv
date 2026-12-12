@@ -1,7 +1,7 @@
 {
   "name": "treenv",
   "version": "0.0.0",
-  "description": "Per-worktree ports, env files, Docker Compose and dependencies for git worktrees",
+  "description": "Isolated dev environments for git worktrees: per-worktree ports, copied .env files, separate Docker Compose projects and installed dependencies. Run branches and AI coding agents in parallel.",
   "bin": {
     "treenv": "bin/treenv.js"
   },
@@ -45,6 +45,16 @@
     "codex",
     "cli",
     "developer-tools",
-    "monorepo"
+    "monorepo",
+    "env-files",
+    "port-allocation",
+    "local-development",
+    "dev-environment",
+    "isolation",
+    "coding-agents",
+    "parallel-agents",
+    "worktrunk",
+    "git-worktree-hooks",
+    "claude-code-hooks"
   ]
 }

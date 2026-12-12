@@ -10,6 +10,11 @@
 </p>
 
 <p align="center">
+  Single static binary · npm provenance · SHA-256 checksums · tested on Linux, macOS and Windows<br>
+  Never edits a committed file, never deletes files itself, never kills a process
+</p>
+
+<p align="center">
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#see-it-in-action">Demos</a> ·
@@ -55,6 +60,12 @@ It is a single Go binary for macOS, Linux and Windows. It needs no config for th
 | **Binary** | download an archive from [GitHub Releases](https://github.com/sahil-ranpariya/treenv/releases) and put `treenv` on your `PATH` |
 
 Check it works with `treenv --version`.
+
+To try it without installing, run this inside any git repo. It prints the hook config for the tools it finds and **writes nothing**:
+
+```sh
+npx treenv@latest init
+```
 
 <details>
 <summary><b>Requirements</b></summary>
@@ -581,7 +592,7 @@ The full design is in [docs/superpowers/specs/2026-12-08-treenv-design.md](docs/
 
 ## Contributing
 
-Issues and pull requests are welcome. You need Go 1.24+:
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Using treenv? [Show your setup in Discussions](https://github.com/sahil-ranpariya/treenv/discussions). You need Go 1.24+:
 
 ```sh
 go vet ./... && go test ./...          # Docker tests skip when Docker isn't available
