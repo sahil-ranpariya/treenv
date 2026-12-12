@@ -6,7 +6,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -91,7 +90,7 @@ func TestUpWontCopyEnvTheBranchUnignores(t *testing.T) {
 
 // rm deletes volumes by project name, so up must not give one worktree a name another holds (the hash is
 // short enough to brute-force with a crafted branch).
-func TestUpRefusesAnotherWorktreesProjectName(t *testing.T) {
+func TestUpAvoidsAnotherWorktreesProjectName(t *testing.T) {
 	_, wt, wt2 := setupRepo(t)
 	testutil.Write(t, wt, "compose.yaml", "services: {}\n")
 	testutil.Commit(t, wt, "compose")
@@ -104,11 +103,15 @@ func TestUpRefusesAnotherWorktreesProjectName(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, errs := runCmd(t, wt, sd, "up")
-	if code != 1 || !strings.Contains(errs, "compose project "+name+" is already used by "+wt2) {
+	if code != 0 || !strings.Contains(errs, "compose project "+name+" is already used by "+wt2) {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
-	if slotOf(t, sd, wt) != 0 {
-		t.Error("registry saved after the refusal")
+	reg, err := slots.Read(sd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, e := reg.Find(wt); e == nil || len(e.Projects) != 1 || e.Projects[0].Name == name {
+		t.Errorf("entry %+v", e)
 	}
 }
 
@@ -128,8 +131,7 @@ func TestRmKeepsVolumesOfSharedProject(t *testing.T) {
 	if code != 0 || !strings.Contains(errs, "keeping the volumes of Compose project "+name+": "+wt2+" uses it too") {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
-	want := []string{"compose -p " + name + " --project-directory " + wt + " down"}
-	if got := dockerCalls(t, log); !reflect.DeepEqual(got, want) {
+	if got := dockerCalls(t, log); len(got) != 0 { // not even down: those containers may be wt2's
 		t.Errorf("docker calls:\n%s", strings.Join(got, "\n"))
 	}
 }
