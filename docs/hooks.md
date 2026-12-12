@@ -44,7 +44,7 @@ treenv up
 
 ## worktrunk
 
-In `.config/wt.toml`:
+In `.config/wt.toml` (worktrunk asks you to approve project hooks on their first run):
 
 ```toml
 pre-start = "treenv up"
@@ -68,7 +68,7 @@ cd ../myapp-hotfix && treenv up
 
 ## Run it on every dev start
 
-From v0.2.0, unchanged lockfile installs are skipped (your own `install.commands` run every time), so your dev command can run `treenv up` first. This covers worktrees that no hook set up:
+From v0.2.0, `treenv up` skips an install whose lockfile hasn't changed (your own `install.commands` still run every time), so it's cheap enough to run before every dev start. That also covers worktrees that no hook set up:
 
 ```json
 {
@@ -78,6 +78,6 @@ From v0.2.0, unchanged lockfile installs are skipped (your own `install.commands
 }
 ```
 
-If your package manager skips `pre` scripts, as Yarn 2+ does, write `"dev": "treenv up && <your dev command>"`. Everyone who runs the script needs treenv installed globally, not as a dev dependency.
+If your package manager skips `pre` scripts, as Yarn 2+ does, write `"dev": "treenv up && <your dev command>"`. Everyone who runs the script needs treenv installed globally, not as a dev dependency: a fresh worktree has no `node_modules` yet.
 
 See also: [configuration and port rules](configuration.md).
