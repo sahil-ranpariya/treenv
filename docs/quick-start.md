@@ -30,7 +30,7 @@ $ npm run dev        # listens on 3100 while main keeps 3000
 $ docker compose up  # its own Compose project
 ```
 
-A `container_name:`, or a volume with a fixed `name:` or `external: true`, stays shared between worktrees. Remove those to isolate them.
+A fixed `container_name:` stops a second worktree from starting (Docker reports a name conflict), and a volume with a fixed `name:` or `external: true` is shared between worktrees. Remove those to isolate them.
 
 Your app has to read the port from the env file. A port written into the source code can't be moved.
 
@@ -40,7 +40,7 @@ Your app has to read the port from the env file. A port written into the source 
 
 ```sh
 treenv ls                     # every worktree with its slot and ports
-treenv down                   # stop this worktree's containers, keep its data
+treenv down                   # remove this worktree's containers, keep its volumes
 treenv rm feature/login       # remove the worktree
 ```
 
@@ -48,7 +48,7 @@ treenv rm feature/login       # remove the worktree
 
 ## Already have a worktree?
 
-Run `treenv up` inside it, however it was created. Running `treenv up` again is safe, but it resets the port keys it manages, plus `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` and `TREENV_*`. To keep a hand-set port, add its key to `skip_keys`.
+Run `treenv up` inside it, however it was created. Running `treenv up` again is safe, but it resets the port keys it manages, plus `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` and `TREENV_*`. To keep a hand-set port, add its key to `skip_keys` in that worktree's `.treenv.toml`.
 
 From v0.2.0 it skips installs whose lockfile hasn't changed. `treenv up --reinstall` runs them all.
 

@@ -33,7 +33,7 @@ A local URL with no port, such as `postgres://…@localhost/app`, can't be moved
 
 treenv reads tracked files named `compose.yaml`, `compose.yml`, `docker-compose.yaml` or `docker-compose.yml`. It gives each worktree its own project name and moves the published host ports.
 
-A `container_name:`, or a volume with a fixed `name:` or `external: true`, stays shared between worktrees. Remove those to isolate them. `treenv rm` keeps such shared volumes.
+A fixed `container_name:` stops a second worktree from starting (Docker reports a name conflict), and a volume with a fixed `name:` or `external: true` is shared between worktrees. Remove those to isolate them. `treenv rm` keeps such shared volumes.
 
 ## `.treenv.toml`
 
@@ -48,7 +48,9 @@ skip_keys  = ["DB_PORT"]    # never move these keys
 commands = [["pnpm", "install"]]   # replaces lockfile detection; [] turns installs off
 ```
 
-Custom install commands only run when your main checkout's `.treenv.toml` has the same ones, so a branch can't change the command. The command still runs in the branch's checkout, so a script it calls is the branch's version.
+`[ports]` settings are read from the `.treenv.toml` in the worktree being set up. Commit changes on your default branch so new worktrees get them; an existing worktree needs them merged into its branch.
+
+Custom install commands only run when your main checkout's `.treenv.toml` has the same ones, so a branch can't change the command. (Here and in the next section, "main checkout" means the source worktree: the one with your default branch checked out, or else your main checkout.) The command still runs in the branch's checkout, so a script it calls is the branch's version.
 
 ## Dependency installs
 

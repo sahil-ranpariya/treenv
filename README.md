@@ -131,7 +131,7 @@ Already have worktrees, or does another tool create them? Run **`treenv up`** in
 
 ### A database per worktree
 
-Each worktree gets its own Compose project and host ports, so plain `docker compose up` works in all of them at once. A `container_name:`, or a volume with a fixed `name:` or `external: true`, stays shared. `treenv down` stops a worktree's containers and keeps its data.
+Each worktree gets its own Compose project and host ports, so plain `docker compose up` works in all of them at once. A fixed `container_name:` stops a second worktree from starting (Docker reports a name conflict), and a volume with a fixed `name:` or `external: true` is shared between worktrees. `treenv down` removes a worktree's containers and keeps its volumes.
 
 <img src="docs/assets/compose.gif" alt="docker compose up in the main checkout and in feat/login runs two Postgres containers on 5432 and 5532; treenv down then stops the worktree's one">
 
@@ -346,11 +346,11 @@ Never use --force without asking me, never delete worktree folders by hand, neve
 </details>
 
 <details>
-<summary><b>4. Pause a worktree but keep its data</b></summary>
+<summary><b>4. Stop a worktree's containers but keep its volumes</b></summary>
 
 ```text
 Stop the Docker Compose services of the worktree at <path> with `treenv down <path>`.
-Keep its data: don't run `docker compose down -v` and don't delete volumes.
+Keep its volumes: don't run `docker compose down -v` and don't delete volumes.
 If treenv warns that a port is still in use, tell me which process holds it (read-only checks
 such as `lsof -i :<port>` or `ss -ltnp`), but don't kill anything.
 Never use --force without asking me and never delete worktree folders by hand.
@@ -430,7 +430,7 @@ Docker Compose project and installed dependencies.
 - Parallel task: `treenv new <branch>`; work only inside the path it prints last.
 - A worktree created another way: run `treenv up` inside it before starting anything.
 - Overview of worktrees, slots, ports and what is live: `treenv ls` (`--json` to parse it).
-- Stop a worktree's containers but keep its data: `treenv down`.
+- Remove a worktree's containers but keep its volumes: `treenv down`.
 - Remove a finished worktree: `treenv rm <branch>`. Never delete worktree folders by hand and
   never add --force without asking.
 - Never hard-code ports; read them from the env files. Prefix Redis keys and queue names with `TREENV_NAME`. Don't edit the `# >>> treenv` block or

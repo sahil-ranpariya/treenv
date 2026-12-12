@@ -3,7 +3,7 @@ title: Troubleshooting
 description: Fixes for treenv messages about ports already in use, missing or old Docker Compose, tracked .env files, uncommitted changes and locked worktrees.
 ---
 
-treenv's errors and warnings start with `treenv:`. Running `treenv up` again is safe, but it resets the port keys it manages, plus `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` and `TREENV_*`. To keep a hand-set port, add its key to `skip_keys`.
+treenv's errors and warnings start with `treenv:`. Running `treenv up` again is safe, but it resets the port keys it manages, plus `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` and `TREENV_*`. To keep a hand-set port, add its key to `skip_keys` in that worktree's `.treenv.toml`.
 
 ## port 3100 is already in use
 

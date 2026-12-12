@@ -116,7 +116,7 @@ Already have a worktree, or another tool made it? Run **`treenv up`** inside it.
 
 ## A database per worktree
 
-If your repo has a compose file, each worktree gets its own Compose project and shifted host ports. Plain `docker compose up` then works in every worktree at once, each with its own Compose project. A `container_name:` or a fixed or external volume name is still shared. `treenv down` pauses a worktree and keeps its data.
+If your repo has a compose file, each worktree gets its own Compose project and shifted host ports. Plain `docker compose up` then works in every worktree at once, each with its own Compose project. A fixed `container_name:` stops a second worktree from starting (Docker reports a name conflict), and a volume with a fixed `name:` or `external: true` is shared between worktrees. `treenv down` removes a worktree's containers and keeps its volumes.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/sahil-ranpariya/treenv/main/docs/assets/compose.gif" alt="docker compose up in the main checkout and in feat/login runs two Postgres containers on 5432 and 5532; treenv down then stops the worktree's one">
