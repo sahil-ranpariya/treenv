@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -84,33 +85,17 @@ func otherClaims(common, target string) nameClaims {
 		c.unreadable = "git can't list the worktrees"
 		return c
 	}
-	dirs := []string{common}
-	entries, err := os.ReadDir(filepath.Join(common, "worktrees"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		c.unreadable = "cannot read " + filepath.Join(common, "worktrees")
-	}
-	for _, e := range entries {
-		if e.IsDir() { // skip stray files such as .DS_Store
-			dirs = append(dirs, filepath.Join(common, "worktrees", e.Name()))
-		}
-	}
-	for _, d := range dirs {
-		if sameFile(d, self) {
+	recs, unreadable := allNames(common)
+	c.unreadable = unreadable
+	for _, rec := range recs {
+		if sameFile(rec.gitDir, self) {
 			continue
 		}
-		ps, _, err := readNames(d)
-		if err != nil {
-			c.unreadable = "cannot read " + filepath.Join(d, namesFile)
+		at := rec.worktree
+		if at == "" {
+			at = rec.gitDir
 		}
-		at := d
-		if b, err := os.ReadFile(filepath.Join(d, "gitdir")); err == nil { // "<worktree>/.git"
-			p := filepath.FromSlash(strings.TrimSpace(string(b)))
-			if !filepath.IsAbs(p) { // worktree.useRelativePaths: relative to d
-				p = filepath.Join(d, p)
-			}
-			at = filepath.Dir(p)
-		}
-		for _, p := range ps {
+		for _, p := range rec.projects {
 			c.recorded[p.Name] = at
 		}
 	}
@@ -127,6 +112,171 @@ func otherClaims(common, target string) nameClaims {
 	return c
 }
 
+type namesRecord struct {
+	gitDir   string
+	worktree string // "" if unknown
+	projects []slots.Project
+	has      bool // a names file exists, readable or not
+}
+
+// allNames reads the names file of every git directory of the repository at common. unreadable says
+// why one couldn't be read, "" if all could.
+func allNames(common string) (recs []namesRecord, unreadable string) {
+	dirs := []string{common}
+	entries, err := os.ReadDir(filepath.Join(common, "worktrees"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		unreadable = "cannot read " + filepath.Join(common, "worktrees")
+	}
+	for _, e := range entries {
+		if e.IsDir() { // skip stray files such as .DS_Store
+			dirs = append(dirs, filepath.Join(common, "worktrees", e.Name()))
+		}
+	}
+	for _, d := range dirs {
+		ps, has, err := readNames(d)
+		if err != nil {
+			unreadable = "cannot read " + filepath.Join(d, namesFile)
+		}
+		recs = append(recs, namesRecord{gitDir: d, worktree: worktreeOf(d, common), projects: ps, has: has})
+	}
+	return recs, unreadable
+}
+
+// worktreeOf returns the folder of the worktree whose git directory is d, or "" if unknown.
+func worktreeOf(d, common string) string {
+	if d == common { // the main worktree; a bare repository or --separate-git-dir leaves it unknown
+		if filepath.Base(common) == ".git" {
+			return filepath.Dir(common)
+		}
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(d, "gitdir")) // "<worktree>/.git"
+	if err != nil {
+		return ""
+	}
+	p := filepath.FromSlash(strings.TrimSpace(string(b)))
+	if !filepath.IsAbs(p) { // worktree.useRelativePaths: relative to d
+		p = filepath.Join(d, p)
+	}
+	return filepath.Dir(p)
+}
+
+// followOwners gives each slot entry to the worktree that claims its projects, when that is not the
+// folder at the entry's path. After `git worktree move` the entry must go with the worktree, whose
+// containers hold the slot's ports, and not to a new worktree at the old path. All owners are found
+// before any entry moves, so worktrees moved past each other keep their entries. self is the caller's
+// worktree as the registry spells it, or "". It returns the entries nobody alive claims whose path
+// holds a folder, which Stale misses: those whose owner is gone stay in r, the others are released.
+func followOwners(r *slots.Registry, self string) map[int]*slots.Entry {
+	recs := map[string][]namesRecord{}
+	orphaned := map[int]*slots.Entry{}
+	final := map[int]string{} // where each entry ends up
+	alive := map[int]bool{}   // claimed by a worktree whose folder exists
+	for s, e := range r.Slots {
+		if e == nil {
+			continue
+		}
+		final[s] = e.Path
+		o := ""
+		if e.Repo != "" {
+			if _, ok := recs[e.Repo]; !ok {
+				recs[e.Repo], _ = allNames(e.Repo)
+			}
+			o = ownerOf(recs[e.Repo], e)
+		}
+		switch {
+		case o == "":
+		case !folderExists(o):
+			if folderExists(e.Path) {
+				orphaned[s] = e
+			}
+		default:
+			alive[s] = true
+			if self != "" && sameFile(o, self) {
+				o = self
+			}
+			if !sameFile(o, e.Path) {
+				final[s] = o
+			}
+		}
+	}
+	// One entry per path: a claimed one wins, then one already there (the worktree's .env has its ports),
+	// then the lowest slot. A loser that is claimed is a leftover from before a move, and its owner's
+	// entry lists the same names.
+	// shortcut: a project only the leftover lists keeps running; stop it by hand if that is ever seen.
+	better := func(a, b int) bool {
+		if alive[a] != alive[b] {
+			return alive[a]
+		}
+		return final[a] == r.Slots[a].Path && final[b] != r.Slots[b].Path
+	}
+	winner := map[string]int{}
+	for _, s := range slices.Sorted(maps.Keys(final)) {
+		w, taken := winner[final[s]]
+		if !taken {
+			winner[final[s]] = s
+			continue
+		}
+		if better(s, w) {
+			winner[final[s]] = s
+			s, w = w, s
+		}
+		if !alive[s] {
+			orphaned[s] = r.Slots[s]
+		}
+		r.Release(s)
+	}
+	for s, p := range final {
+		if e := r.Slots[s]; e != nil {
+			e.Path = p
+		}
+	}
+	return orphaned
+}
+
+// ownerOf returns the worktree of recs that claims one of e's projects, or "". A names file decides; a
+// worktree without one (made by treenv v0.2) claims by its untracked .env, the one at e's path first,
+// as a .env may have been copied.
+func ownerOf(recs []namesRecord, e *slots.Entry) string {
+	var fileless []string
+	for _, rec := range recs {
+		if rec.worktree == "" {
+			continue
+		}
+		for _, p := range e.Projects {
+			if slices.ContainsFunc(rec.projects, func(q slots.Project) bool { return q.Name == p.Name }) {
+				return rec.worktree
+			}
+		}
+		if !rec.has {
+			if sameFile(rec.worktree, e.Path) {
+				fileless = append([]string{rec.worktree}, fileless...)
+			} else {
+				fileless = append(fileless, rec.worktree)
+			}
+		}
+	}
+	for _, w := range fileless {
+		for _, p := range e.Projects {
+			if envClaims(w, p) {
+				return w
+			}
+		}
+	}
+	return ""
+}
+
+// envClaims reports whether the untracked .env in worktree's folder p.Dir names project p.
+func envClaims(worktree string, p slots.Project) bool {
+	rel := path.Join(p.Dir, ".env")
+	data, err := readOptional(filepath.Join(worktree, filepath.FromSlash(rel)))
+	if err != nil || data == nil {
+		return false
+	}
+	name, _ := envfile.Parse(data).Get("COMPOSE_PROJECT_NAME")
+	return name == p.Name && !git.IsTracked(worktree, rel) // git only for a match
+}
+
 func sameFile(a, b string) bool {
 	x, errX := os.Stat(a)
 	y, errY := os.Stat(b)
@@ -139,7 +289,7 @@ func (c nameClaims) by(p slots.Project) string {
 		return at
 	}
 	for _, w := range c.fileless {
-		if envProjectName(w, p.Dir) == p.Name {
+		if envClaims(w, p) {
 			return w
 		}
 	}
