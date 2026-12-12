@@ -8,6 +8,11 @@
   <a href="https://github.com/sahil-ranpariya/treenv/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/treenv" alt="MIT license"></a>
 </p>
 
+<p align="center">
+  Single static binary · npm provenance · SHA-256 checksums · tested on Linux, macOS and Windows<br>
+  Never edits a committed file, never deletes files itself, never kills a process
+</p>
+
 **Run every branch of your app at the same time.** Git worktrees isolate your code, but not what it runs on: every checkout wants port 3000, the same Docker database, and a `.env` that git never copied. `treenv` gives each worktree its own **ports**, **env files**, **Docker Compose project** and **installed dependencies**, so several branches, or several AI coding agents, run side by side without colliding.
 
 <p align="center">
@@ -37,6 +42,12 @@ treenv --version
 ```
 
 You need **git 2.31+**. **Docker Compose 2.24+** is needed only if your repo has a compose file; without it, treenv skips Compose isolation with a warning and does everything else. Not using npm? `brew install sahil-ranpariya/tap/treenv` installs the same binary.
+
+To try it without installing, run this inside any git repo. It prints the hook config for the tools it finds and **writes nothing**:
+
+```sh
+npx treenv@latest init
+```
 
 ## Quick start
 
@@ -152,5 +163,7 @@ This package bundles the native treenv binaries for macOS, Linux and Windows (x6
 ## Learn more
 
 [How it works](https://github.com/sahil-ranpariya/treenv#how-it-works) · [Hooks for every tool](https://github.com/sahil-ranpariya/treenv#hooks-for-your-tools) · [AI prompts](https://github.com/sahil-ranpariya/treenv#ai-prompts) · [Troubleshooting](https://github.com/sahil-ranpariya/treenv#troubleshooting) · [Report an issue](https://github.com/sahil-ranpariya/treenv/issues)
+
+Using treenv? [Show your setup in Discussions](https://github.com/sahil-ranpariya/treenv/discussions).
 
 MIT licensed.

@@ -1,3 +1,21 @@
+// Treenv gives each git worktree its own ports, env files, Docker Compose
+// project and installed dependencies, so several branches, or several AI coding
+// agents, run side by side without colliding.
+//
+// Install it with:
+//
+//	go install github.com/sahil-ranpariya/treenv/cmd/treenv@latest
+//
+// Usage:
+//
+//	treenv new <branch> [--base <ref>]   create a worktree and set it up
+//	treenv up [path]                     set up an existing worktree
+//	treenv down [path]                   stop its containers and keep its data
+//	treenv rm [--force] <branch|path>    remove a worktree and its Compose volumes
+//	treenv ls                            list worktrees, slots and ports
+//	treenv init                          print hook snippets for your tools
+//
+// Full documentation: https://github.com/sahil-ranpariya/treenv#readme
 package main
 
 import (

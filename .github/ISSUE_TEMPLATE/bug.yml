@@ -1,0 +1,30 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What you ran, what you expected and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Output
+      description: The full output of the failing command (for example `treenv up`). Remove any secrets first.
+      render: text
+  - type: input
+    attributes:
+      label: treenv version
+      placeholder: treenv --version
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: OS
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: git and Docker Compose versions
+      placeholder: git --version, docker compose version

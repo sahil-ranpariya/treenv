@@ -1,0 +1,13 @@
+name: Feature request
+description: Something treenv should do
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What problem are you hitting?
+      description: Your setup and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What would you like treenv to do?

@@ -1,0 +1,7 @@
+contact_links:
+  - name: Question or show your setup
+    url: https://github.com/sahil-ranpariya/treenv/discussions
+    about: Ask a question or share how you use treenv
+  - name: Report a vulnerability
+    url: https://github.com/sahil-ranpariya/treenv/security/advisories/new
+    about: Report security issues privately
