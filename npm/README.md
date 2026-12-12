@@ -23,7 +23,7 @@
 
 | | `main` (your checkout) | `feature/login` | `feature/search` |
 |---|---|---|---|
-| `.env` | yours | copied | copied |
+| `.env` and `.worktreeinclude` files | yours | copied | copied |
 | `PORT` | 3000 | **3100** | **3200** |
 | Postgres (Compose) | 5432 | **5532**, own volume | **5632**, own volume |
 | `DATABASE_URL` | `…localhost:5432/app` | `…localhost:5532/app` | `…localhost:5632/app` |
@@ -73,6 +73,11 @@ PORT=3100
 DB_PORT=5532
 DATABASE_URL=postgres://app:app@localhost:5532/app
 STRIPE_KEY=sk_test_123
+
+# >>> treenv
+TREENV_SLOT=1
+TREENV_NAME=feature-login
+# <<< treenv
 $ npm run dev        # listens on 3100 while main keeps 3000
 ```
 
@@ -82,27 +87,32 @@ $ npm run dev        # listens on 3100 while main keeps 3000
 
 ```console
 $ treenv ls
-/home/you/code/myapp                        main            source  -                                  -
-/home/you/code/myapp.treenv/feature-login   feature/login   slot 1  .env DB_PORT=5532, .env PORT=3100  -
-/home/you/code/myapp.treenv/feature-search  feature/search  slot 2  .env DB_PORT=5632, .env PORT=3200  -
+/home/you/code/myapp                        main            source  -                                              -
+/home/you/code/myapp.treenv/feature-login   feature/login   slot 1  DB_PORT=5532 down, http://localhost:3100 live  -
+/home/you/code/myapp.treenv/feature-search  feature/search  slot 2  DB_PORT=5632 down, http://localhost:3200 down  -
 
 $ treenv rm feature/login
 ```
 
 `treenv rm` stops the worktree's containers, removes it with `git worktree remove` (deleting its ignored files too, such as an edited `.env`), then deletes its Compose volumes (its database data) and frees its slot. It keeps the branch, and refuses your main checkout or a worktree with uncommitted changes.
 
-Already have a worktree, or another tool made it? Run **`treenv up`** inside it. It's safe to run again at any time.
+Already have a worktree, or another tool made it? Run **`treenv up`** inside it. It's safe to run again at any time, and skips installs whose lockfile hasn't changed, so you can put it in a `"predev"` script.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `treenv new <branch> [--base <ref>]` | Creates a worktree in `../<repo>.treenv/<branch-slug>` and sets it up. Uses the local branch if it exists, else tracks `origin/<branch>`, else creates it from `--base` (default `HEAD`). |
-| `treenv up [path]` | Sets up an existing worktree, however it was created. |
+| `treenv up [--reinstall] [path]` | Sets up an existing worktree, however it was created. `--reinstall` installs even if the lockfile is unchanged. |
 | `treenv down [path]` | Stops the worktree's Compose containers. Keeps its volumes, slot and env files. |
 | `treenv rm [--force] <branch\|path>` | Stops containers, removes the worktree, deletes its volumes, frees its slot. `--force` removes it even with uncommitted changes. |
-| `treenv ls` | Lists this repo's worktrees with their slots, ports and Compose projects. |
+| `treenv ls [--json]` | Lists this repo's worktrees with their slots, URLs and ports (`live` or `down`) and Compose projects. |
 | `treenv init` | Prints the hook config for the tools it finds in your repo. Writes nothing. |
+
+## Other local files and shared services
+
+- A [`.worktreeinclude`](https://github.com/sahil-ranpariya/treenv#more-ignored-files-worktreeinclude) in your main checkout names more ignored files to copy (`.npmrc`, local configs).
+- Each worktree's root `.env` gets `TREENV_SLOT` and `TREENV_NAME`, to prefix Redis keys or queues that all worktrees share: [details](https://github.com/sahil-ranpariya/treenv#treenv_slot-and-treenv_name).
 
 ## A database per worktree
 

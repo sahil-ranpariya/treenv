@@ -364,3 +364,37 @@ func TestUpJoinsComposeFileWithWorktreeSeparator(t *testing.T) {
 	mustUp(t, wt, t.TempDir())
 	wantEnv(t, wt, ".env", map[string]string{"COMPOSE_FILE": "compose.yaml|" + compose.OverrideFile})
 }
+
+func TestUpSkipsUnchangedInstall(t *testing.T) {
+	src, wt, _ := setupRepo(t)
+	testutil.FakeTool(t, "npm", "installed")
+	for _, w := range []string{src, wt} {
+		testutil.Write(t, w, ".gitignore", "/.env\n/apps/web/.env\n/installed\nnode_modules/\n")
+		testutil.Write(t, w, "package-lock.json", "{}\n")
+		testutil.Commit(t, w, "lockfile")
+		testutil.Write(t, w, "node_modules/x", "")
+	}
+	sd := t.TempDir()
+	for _, w := range []string{wt, src} {
+		reran := func(args ...string) bool {
+			t.Helper()
+			_ = os.Remove(filepath.Join(w, "installed"))
+			if code, _, errs := runCmd(t, w, sd, args...); code != 0 {
+				t.Fatalf("%v: exit %d: %s", args, code, errs)
+			}
+			return exists(t, w, "installed")
+		}
+		if !reran("up") {
+			t.Fatalf("%s: first up did not install", w)
+		}
+		if reran("up") {
+			t.Errorf("%s: unchanged lockfile reinstalled", w)
+		}
+		if !reran("up", "--reinstall") {
+			t.Errorf("%s: --reinstall did not install", w)
+		}
+		if st := testutil.Git(t, w, "status", "--porcelain"); st != "" {
+			t.Errorf("git status:\n%s", st)
+		}
+	}
+}

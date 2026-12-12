@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"syscall"
 
@@ -21,13 +22,14 @@ import (
 	"github.com/sahil-ranpariya/treenv/internal/slots"
 )
 
-const upUsage = "usage: treenv up [path]\n"
+const upUsage = "usage: treenv up [--reinstall] [path]\n"
 
 // up isolates a worktree: slot, env file copies, shifted ports, Compose override and installs. Safe to re-run.
 func up(env Env, args []string) int {
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	fs.Usage = func() { fmt.Fprint(env.Stderr, upUsage) }
+	reinstall := fs.Bool("reinstall", false, "install even if the lockfile is unchanged")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil || len(pos) > 1 {
 		if err == nil {
@@ -39,14 +41,14 @@ func up(env Env, args []string) int {
 	if len(pos) == 1 {
 		arg = pos[0]
 	}
-	if err := runUp(env, arg); err != nil {
+	if err := runUp(env, arg, *reinstall); err != nil {
 		fmt.Fprintf(env.Stderr, "treenv: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-func runUp(env Env, arg string) error {
+func runUp(env Env, arg string, reinstall bool) error {
 	target, src, wt, err := resolveWorktree(env, arg)
 	if err != nil {
 		return err
@@ -66,8 +68,7 @@ func runUp(env Env, arg string) error {
 			msg += "; installing dependencies"
 		}
 		fmt.Fprintln(env.Stdout, msg)
-		runInstall(env, target, steps)
-		return nil
+		return runInstall(env, target, steps, reinstall)
 	}
 	common, err := git.CommonDir(target)
 	if err != nil {
@@ -76,6 +77,9 @@ func runUp(env Env, arg string) error {
 
 	// Copy first: `compose config` fails on a service env_file that is still missing here.
 	if err := copyEnvFiles(env, src.Path, target); err != nil {
+		return err
+	}
+	if err := copyIncluded(env, src.Path, target); err != nil {
 		return err
 	}
 
@@ -140,6 +144,17 @@ func runUp(env Env, arg string) error {
 		return err
 	}
 	display = append(display, composeDisplay...)
+	// After Compose isolation, which may have just created the root .env.
+	name := names.BranchSlug(worktreeSlug(wt)) // a detached worktree's folder name can hold anything
+	switch {
+	case name == "":
+		name = fmt.Sprintf("slot-%d", slot)
+	case wt.Branch == "": // detached folders often share a name (<id>/<repo>): the slot tells them apart
+		name = fmt.Sprintf("%s-%d", name, slot)
+	}
+	if err := writeWorktreeVars(env, target, tracked, cfg, slot, name); err != nil {
+		return err
+	}
 
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
 		if _, e := r.Find(target); e != nil {
@@ -160,8 +175,7 @@ func runUp(env Env, arg string) error {
 	if cfg, err = sourceInstall(env, cfg, src.Path); err != nil {
 		return err
 	}
-	runInstall(env, target, install.Steps(cfg.Install.Commands, tracked, readTarget(target)))
-	return nil
+	return runInstall(env, target, install.Steps(cfg.Install.Commands, tracked, readTarget(target)), reinstall)
 }
 
 // sourceInstall applies the main checkout's say over installs: a branch's .treenv.toml must not run
@@ -214,13 +228,32 @@ func folderExists(path string) bool {
 func warnBusyPorts(env Env, ps []int) {
 	slices.Sort(ps)
 	for _, p := range slices.Compact(ps) {
-		l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
-		if err == nil {
-			l.Close()
-		} else if !errors.Is(err, syscall.EACCES) { // a privileged port tells us nothing
+		if portBusy(p) {
 			warnf(env, "port %d is already in use", p)
 		}
 	}
+}
+
+// portBusy reports whether something already listens on p. The loopback addresses are tried too: on
+// macOS and Windows a wildcard bind can succeed beside a server that listens on localhost only.
+func portBusy(p int) bool {
+	for _, host := range []string{"", "127.0.0.1", "::1"} {
+		l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(p)))
+		if err == nil {
+			l.Close()
+			continue
+		}
+		if errors.Is(err, syscall.EACCES) { // a privileged port tells us nothing
+			continue
+		}
+		// A host that can't bind any port means this machine lacks that loopback, not that p is taken.
+		// Asked this way because Windows' error codes don't match syscall.EADDRNOTAVAIL and friends.
+		if free, err := net.Listen("tcp", net.JoinHostPort(host, "0")); err == nil {
+			free.Close()
+			return true
+		}
+	}
+	return false
 }
 
 // readTarget returns a reader for files under target (yarn.lock decides the yarn command), capped at 64 MiB.
@@ -231,10 +264,17 @@ func readTarget(target string) func(rel string) ([]byte, error) {
 }
 
 // runInstall installs dependencies. Their output goes to stderr so stdout stays machine-readable.
-func runInstall(env Env, target string, steps []install.Step) {
-	for _, w := range install.Run(target, steps, env.Stderr) {
+func runInstall(env Env, target string, steps []install.Step, force bool) error {
+	gitDir, err := git.Dir(target)
+	if err != nil {
+		return err
+	}
+	// Per worktree rather than in the slot registry: the source has no slot, and git drops it with the worktree.
+	state := filepath.Join(gitDir, "treenv-installs.json")
+	for _, w := range install.Run(target, steps, state, force, env.Stderr) {
 		warnf(env, "%s", w)
 	}
+	return nil
 }
 
 // resolveWorktree finds the worktree containing arg (or env.Dir), its git-reported path and the source worktree.

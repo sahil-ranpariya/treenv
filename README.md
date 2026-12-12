@@ -42,7 +42,7 @@ Git worktrees let you, or several AI coding agents, work on many branches at onc
 
 | | `main` (your checkout) | `feature/login` | `feature/search` |
 |---|---|---|---|
-| `.env` | yours | copied | copied |
+| `.env` and [`.worktreeinclude`](#more-ignored-files-worktreeinclude) files | yours | copied | copied |
 | `PORT` | 3000 | **3100** | **3200** |
 | Postgres (Compose) | 5432 | **5532**, own volume | **5632**, own volume |
 | `DATABASE_URL` | `…localhost:5432/app` | `…localhost:5532/app` | `…localhost:5632/app` |
@@ -101,6 +101,11 @@ PORT=3100
 DB_PORT=5532
 DATABASE_URL=postgres://app:app@localhost:5532/app
 STRIPE_KEY=sk_test_123
+
+# >>> treenv
+TREENV_SLOT=1
+TREENV_NAME=feature-login
+# <<< treenv
 $ npm run dev        # listens on 3100 while main keeps 3000
 ```
 
@@ -110,12 +115,14 @@ $ npm run dev        # listens on 3100 while main keeps 3000
 
 ```console
 $ treenv ls
-/home/you/code/myapp                        main            source  -                                  -
-/home/you/code/myapp.treenv/feature-login   feature/login   slot 1  .env DB_PORT=5532, .env PORT=3100  -
-/home/you/code/myapp.treenv/feature-search  feature/search  slot 2  .env DB_PORT=5632, .env PORT=3200  -
+/home/you/code/myapp                        main            source  -                                              -
+/home/you/code/myapp.treenv/feature-login   feature/login   slot 1  DB_PORT=5532 down, http://localhost:3100 live  -
+/home/you/code/myapp.treenv/feature-search  feature/search  slot 2  DB_PORT=5632 down, http://localhost:3200 down  -
 
 $ treenv rm feature/login     # stops its containers, removes the worktree, deletes its volumes, frees the slot; keeps the branch
 ```
+
+`live` means something is listening on that port right now. `treenv ls --json` prints the same for scripts and agents.
 
 Already have worktrees, or does another tool create them? Run **`treenv up`** inside any worktree instead of `treenv new`. It's safe to run again at any time.
 
@@ -157,27 +164,31 @@ flowchart LR
 <summary><b>What <code>treenv up</code> does, step by step</b></summary>
 
 1. **Copies env files.** Every gitignored `.env`, `.env.*` and `.envrc` in the source worktree, at any depth (each app of a monorepo too), is copied to the same place if it's missing here. Templates (`.example`, `.sample`, `.template`, `.dist`) are skipped.
-2. **Reads Compose ports.** For every tracked `compose.y(a)ml` or `docker-compose.y(a)ml`, it asks Docker for the published ports.
-3. **Takes a slot.** It reuses this worktree's slot, or takes the lowest free one. Slots whose folders were deleted are freed, and their containers are stopped, keeping their volumes.
-4. **Rewrites the ports it owns** in the env files ([which ones](#which-ports-treenv-owns)). Base values always come from the source worktree.
-5. **Isolates Compose.** Each Compose folder gets its own project name and a hidden `.treenv.compose.yaml` that moves its host ports. `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` in that folder's `.env` make plain `docker compose up` use both.
-6. **Warns about busy ports** the first time, if something else already listens on one. It never kills anything.
-7. **Prints a summary:** the slot, then each port as `<file> <KEY>=<port>` or `<compose project> <service> <port>`.
-8. **Installs dependencies** for each tracked lockfile, in its own folder:
+2. **Copies the files [`.worktreeinclude`](#more-ignored-files-worktreeinclude) names**, if the source worktree has one.
+3. **Reads Compose ports.** For every tracked `compose.y(a)ml` or `docker-compose.y(a)ml`, it asks Docker for the published ports.
+4. **Takes a slot.** It reuses this worktree's slot, or takes the lowest free one. Slots whose folders were deleted are freed, and their containers are stopped, keeping their volumes.
+5. **Rewrites the ports it owns** in the env files ([which ones](#which-ports-treenv-owns)). Base values always come from the source worktree.
+6. **Isolates Compose.** Each Compose folder gets its own project name and a hidden `.treenv.compose.yaml` that moves its host ports. `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` in that folder's `.env` make plain `docker compose up` use both.
+7. **Names the worktree:** writes [`TREENV_SLOT` and `TREENV_NAME`](#treenv_slot-and-treenv_name) into the root env file.
+8. **Warns about busy ports** the first time, if something else already listens on one. It never kills anything.
+9. **Prints a summary:** the slot, then each port as `<file> <KEY>=<port>` or `<compose project> <service> <port>`.
+10. **Installs dependencies** for each tracked lockfile, in its own folder, skipping those whose lockfile is unchanged since the last successful install:
 
-   | Lockfile | Command |
-   |---|---|
-   | `package-lock.json` | `npm ci` |
-   | `pnpm-lock.yaml` | `pnpm install --frozen-lockfile` |
-   | `yarn.lock` | `yarn install --frozen-lockfile` (`--immutable` on Yarn Berry) |
-   | `bun.lock` / `bun.lockb` | `bun install --frozen-lockfile` |
-   | `uv.lock` | `uv sync --frozen` |
-   | `poetry.lock` | `poetry install` |
-   | `Pipfile.lock` | `pipenv sync` |
-   | `Gemfile.lock` | `bundle install` |
-   | `composer.lock` | `composer install` |
+    | Lockfile | Command |
+    |---|---|
+    | `package-lock.json` | `npm ci` |
+    | `pnpm-lock.yaml` | `pnpm install --frozen-lockfile` |
+    | `yarn.lock` | `yarn install --frozen-lockfile` (`--immutable` on Yarn Berry) |
+    | `bun.lock` / `bun.lockb` | `bun install --frozen-lockfile` |
+    | `uv.lock` | `uv sync --frozen` |
+    | `poetry.lock` | `poetry install` |
+    | `Pipfile.lock` | `pipenv sync` |
+    | `Gemfile.lock` | `bundle install` |
+    | `composer.lock` | `composer install` |
 
-   Go and Cargo are skipped because their caches are already shared.
+    Go and Cargo are skipped because their caches are already shared.
+
+    A skipped install also needs its output folder to still be there: `node_modules` (or `.pnp.cjs` for Yarn PnP), `.venv` for uv, `vendor` for Composer. For Poetry, Pipenv and Bundler only the lockfile counts, so after deleting their environment run `treenv up --reinstall`. `treenv up --reinstall` runs everything, and your own `install.commands` always run.
 
 </details>
 
@@ -191,6 +202,8 @@ treenv doesn't replace your worktree manager. It's the setup step any of them ca
 <summary><b>Claude Code</b>: <code>.claude/settings.json</code></summary>
 
 The hook replaces Claude Code's own worktree creation. treenv creates the worktree and prints its path as the last line of stdout, which is what Claude Code reads.
+
+This also fixes a gap: [Claude Code doesn't process `.worktreeinclude` when a `WorktreeCreate` hook replaces its worktree creation](https://code.claude.com/docs/en/worktrees#non-git-version-control). treenv does, so [your list](#more-ignored-files-worktreeinclude) keeps working.
 
 ```json
 {
@@ -260,6 +273,27 @@ cd ../myapp-hotfix && treenv up
 
 </details>
 
+### Run it on every dev start
+
+Hooks don't always fire, and a worktree made by hand has none. Repeating `treenv up` is cheap, because unchanged installs are skipped, so your dev command can run it first:
+
+```json
+{
+  "scripts": {
+    "predev": "treenv up"
+  }
+}
+```
+
+If your package manager skips `pre` scripts (Yarn 2+ does), write `"dev": "treenv up && <your dev command>"`. With [direnv](https://direnv.net), run it from `.envrc` instead:
+
+```sh
+treenv up
+dotenv_if_exists   # load .env after treenv has written it
+```
+
+Everyone who runs the script needs `treenv` installed globally, not as a dev dependency, since `npm ci` replaces `node_modules`. The first run in a checkout, your main one included, installs once: treenv has nothing recorded for it yet.
+
 ### AI prompts
 
 Let your coding agent (Claude Code, Cursor, Codex, Copilot, …) do the typing. Copy a prompt, fill in the `<…>` parts and paste it into the chat. Each prompt tells the agent the same safety rules treenv follows: never `--force` without asking, never delete folders by hand, never kill processes.
@@ -301,9 +335,10 @@ Never use --force without asking me, never delete worktree folders by hand, neve
 <summary><b>3. Show what's running where</b></summary>
 
 ```text
-Run `treenv ls` and show the result as a table with the columns Worktree, Branch, Slot, Ports and
-Compose projects. The source worktree shows as "source". Point out any worktree whose slot column
-is "-" (not set up by treenv yet) and offer to run `treenv up <path>` for it.
+Run `treenv ls --json` and show the result as a table with the columns Worktree, Branch, Slot, URLs,
+Other ports, Live and Compose projects. A port with a "url" is an app; "live": true means something is
+listening on it now. "role" is "source" for my main checkout. Point out any worktree whose role is "-"
+(not set up by treenv yet) and offer to run `treenv up <path>` for it.
 Never use --force without asking me, never delete worktree folders by hand, never kill processes.
 ```
 
@@ -393,11 +428,11 @@ Docker Compose project and installed dependencies.
 
 - Parallel task: `treenv new <branch>`; work only inside the path it prints last.
 - A worktree created another way: run `treenv up` inside it before starting anything.
-- Overview of worktrees, slots and ports: `treenv ls`.
+- Overview of worktrees, slots, ports and what is live: `treenv ls` (`--json` to parse it).
 - Stop a worktree's containers but keep its data: `treenv down`.
 - Remove a finished worktree: `treenv rm <branch>`. Never delete worktree folders by hand and
   never add --force without asking.
-- Never hard-code ports; read them from the env files. Don't edit the `# >>> treenv` block or
+- Never hard-code ports; read them from the env files. Prefix Redis keys and queue names with `TREENV_NAME`. Don't edit the `# >>> treenv` block or
   `.treenv.compose.yaml`: treenv regenerates them.
 - treenv never kills processes, and neither should you: if a port is in use, report it.
 ```
@@ -410,10 +445,10 @@ Docker Compose project and installed dependencies.
 |---|---|
 | `treenv new <branch> [--base <ref>]` | Creates a worktree in `../<repo>.treenv/<branch-slug>` (`feature/login` → `feature-login`), then runs `up` in it. Checks out the local branch if it exists, tracks `origin/<branch>` if only the remote has it, and otherwise creates the branch from `--base` (default: `HEAD`). Prints the path as the last line. |
 | `treenv new --stdin-json` | The same, reading `{"name": "<branch>", "cwd": "<repo dir>"}` from stdin (`cwd` is optional). Progress goes to stderr and stdout carries only the path, so it can serve as Claude Code's `WorktreeCreate` hook. |
-| `treenv up [path]` | Sets up the worktree containing `path` (default: the current folder). Safe to re-run. |
+| `treenv up [--reinstall] [path]` | Sets up the worktree containing `path` (default: the current folder). Safe to re-run: installs whose lockfile is unchanged are skipped unless `--reinstall`. |
 | `treenv down [path]` | Stops the worktree's Compose projects (`docker compose down`, without `-v`). Keeps volumes, slot and env files, and warns about ports still in use. |
 | `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove` (which also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database), and only if git succeeds deletes the worktree's volumes and frees its slot. A volume with a custom `name:` that doesn't include the worktree's project name is kept, since other worktrees may share it. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes files itself; keeps the branch. |
-| `treenv ls` | Lists this repo's worktrees: path, branch, `source` / `slot N` / `-`, ports, Compose projects. |
+| `treenv ls [--json]` | Lists this repo's worktrees: path, branch, `source` / `slot N` / `-`, ports, Compose projects. Each port is `live` or `down`; `PORT`, and `APP_`, `WEB_`, `API_`, `SERVER_`, `HTTP_`, `UI_`, `FRONTEND_`, `BACKEND_` or `VITE_PORT`, show as `http://localhost:<port>`. `--json` prints `[{path, branch, role, slot, ports, projects}]`, each port as `{port, live, file, key, url}` or `{port, live, project, service}`. The source worktree lists no ports. |
 | `treenv init` | Prints hook snippets for the tools it detects (`.claude/`, `.cursor/`, `.codex/`, `.config/wt.toml`, `.gtrconfig`), or for all of them. Writes nothing. |
 | `treenv --version` | Prints the version. |
 
@@ -467,6 +502,32 @@ $ treenv up
 treenv: /home/you/code/myapp.treenv/feature-login/.treenv.toml: unknown key(s): ports.skip_key
 ```
 
+### More ignored files: `.worktreeinclude`
+
+For ignored files that aren't env files (`.npmrc`, local configs, tool settings), list them in a `.worktreeinclude` at the root of your **main checkout**, in `.gitignore` syntax. Claude Code and other worktree tools read the same file.
+
+```gitignore
+.npmrc
+.tool-versions
+.claude/settings.local.json
+config/*.local.json
+```
+
+`treenv up` copies a file when it matches, git ignores it in your main checkout, and the worktree doesn't have it yet. Copies aren't port-shifted. Only regular files up to 64 MiB are copied, never symlinks, and nothing from `node_modules`, `.venv` or `vendor`. Only the main checkout's list counts, so a branch can't choose what gets copied.
+
+A `**/` pattern follows git: it also reaches into folders that are ignored as a whole, where Claude Code is stricter.
+
+### `TREENV_SLOT` and `TREENV_NAME`
+
+Ports and Compose projects don't help with a Redis, queue or bucket that every worktree shares. For those, `treenv up` writes `TREENV_SLOT` (unique per worktree on this machine) and `TREENV_NAME` (the branch name made path-safe, or `<folder>-<slot>` when detached, which includes during a rebase or bisect; branches such as `feature/x` and `feature-x` end up with the same one, so use `TREENV_SLOT` where it must be unique) into each worktree's root `.env`, or `.env.local` if `.env` is committed. Put your own default above the first use in your main checkout's `.env`; treenv rewrites it in place in worktrees:
+
+```sh
+TREENV_NAME=main
+REDIS_PREFIX=${TREENV_NAME}
+```
+
+treenv doesn't create a root `.env` that isn't there (setup scripts often copy `.env.example` only when it's missing), so add one, even empty, to get the variables. To stop treenv writing a variable, add it to `skip_keys`.
+
 ## Where things live
 
 | What | Where |
@@ -474,7 +535,8 @@ treenv: /home/you/code/myapp.treenv/feature-login/.treenv.toml: unknown key(s): 
 | Worktrees made by `treenv new` | `../<repo>.treenv/<branch-slug>`, next to your repo |
 | Slot registry (machine-wide) | Linux `~/.config/treenv/` · macOS `~/Library/Application Support/treenv/` · Windows `%AppData%\treenv\` |
 | Files treenv creates (a missing `.env`, `.treenv.compose.yaml`, `.local` siblings) | in the worktree, hidden from `git status` through `.git/info/exclude` |
-| Per-repo config | `.treenv.toml` (optional, committed) |
+| Per-repo config | `.treenv.toml` (optional, committed), `.worktreeinclude` (optional, read from the main checkout) |
+| Which installs are up to date | `treenv-installs.json` in the worktree's git directory, removed with the worktree |
 
 ## Troubleshooting
 
@@ -549,6 +611,27 @@ Another treenv command is updating the slot registry. Wait a moment and retry. A
 </details>
 
 <details>
+<summary><code>treenv: … skipped: lockfile unchanged</code>, but I need the install</summary>
+
+Run `treenv up --reinstall`. treenv compares the lockfile and looks for the output folder; it can't tell that a package inside it is broken, or that you changed your Node or Ruby version.
+
+</details>
+
+<details>
+<summary>A file in <code>.worktreeinclude</code> wasn't copied</summary>
+
+Check that the list is in your main checkout, that git ignores the file there (`git check-ignore -v <file>`), that it's a regular file outside `node_modules`, `.venv` and `vendor`, and that the worktree doesn't already have it: treenv never overwrites a copy.
+
+</details>
+
+<details>
+<summary><code>TREENV_NAME</code> is empty or missing</summary>
+
+It's only set in worktrees, and only when the root `.env` exists or is committed. If `REDIS_PREFIX=${TREENV_NAME}` expands to nothing, define `TREENV_NAME=main` above that line in your main checkout's `.env`: Docker Compose, shells and python-dotenv read the file top to bottom. Then run `treenv up` in a new worktree, or add the line to an existing one.
+
+</details>
+
+<details>
 <summary>I changed <code>skip_keys</code> but the value didn't go back</summary>
 
 `skip_keys` freezes a key at whatever value it has now. It doesn't restore the source's value. Edit the value by hand to the one you want.
@@ -568,7 +651,8 @@ treenv runs on branches you didn't write: a pull request you check out, or a wor
 
 - **Installs run the branch's code.** `npm ci`, `pnpm install`, `bundle install` and the like run the branch's own package scripts, as they would if you ran them. Only create worktrees for branches you'd run.
 - **Custom commands come from your main checkout.** A branch's `install.commands` run only if your main checkout's `.treenv.toml` has the same ones, and where your main checkout turns installs off (`commands = []`) a branch can't turn them back on. The commands still run in the branch's checkout, so a script they call (`./bin/setup`) is the branch's version.
-- **Your secrets stay out of git.** Copied env files are hidden from `git status`; if a branch's `.gitignore` would show one, treenv doesn't copy it. treenv never writes through a symlink, never writes a tracked file, and refuses names that could add lines to `.git/info/exclude`.
+- **What gets copied is your main checkout's choice.** `.worktreeinclude` is read only from there.
+- **Your secrets stay out of git.** Copied files are hidden from `git status`; if a branch's `.gitignore` would show one, treenv doesn't copy it. treenv never writes through a symlink, never writes a tracked file, and refuses names that could add lines to `.git/info/exclude`.
 - **`rm` deletes data, by design.** It deletes the worktree's Compose volumes and, through `git worktree remove`, its ignored files (an edited `.env`, a local SQLite database). It keeps a volume with a custom `name:` or `external: true`, since every worktree shares those.
 
 Found a vulnerability? Report it privately through [GitHub's security advisories](https://github.com/sahil-ranpariya/treenv/security/advisories/new), not in a public issue.
