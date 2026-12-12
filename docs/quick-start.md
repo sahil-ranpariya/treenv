@@ -44,7 +44,7 @@ treenv down                   # remove this worktree's containers, keep its volu
 treenv rm feature/login       # remove the worktree
 ```
 
-`treenv rm` stops the containers, removes the worktree with `git worktree remove`, deletes its Compose volumes (with Docker running) and frees its slot. That also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database. It keeps the branch, and it refuses your main checkout or a worktree with uncommitted changes.
+`treenv rm` stops the containers, removes the worktree with `git worktree remove`, deletes its Compose volumes (with Docker running) and frees its slot. That also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database. It keeps the branch, and it refuses your main checkout or a worktree with uncommitted changes. A Compose project another worktree also uses keeps its containers and volumes.
 
 ## Already have a worktree?
 
