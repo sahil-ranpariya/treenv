@@ -313,6 +313,15 @@ func Down(dir, project string) error {
 	}
 	cmd := exec.Command("docker", append(args, "down")...)
 	cmd.Dir = dir
+	if dir == "" { // by name alone: keep Compose off whatever .env or COMPOSE_FILE is at hand
+		empty, err := os.MkdirTemp("", "treenv-down-")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(empty)
+		cmd.Dir = empty
+		cmd.Env = withoutVars(os.Environ(), map[string]string{"COMPOSE_FILE": ""})
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("docker compose down: %w: %s", err, strings.TrimSpace(string(out)))
 	}

@@ -81,20 +81,20 @@ func runRm(env Env, arg string, force bool) error {
 		return err
 	}
 	_, e := reg.Find(target)
+	var mine []slots.Project // the entry's projects that no other worktree uses
 	if e != nil {
-		composeDown(env, target, e) // volumes stay until git has removed the worktree
+		if mine, err = ownProjects(env, reg, target, e.Projects); err != nil {
+			return err
+		}
+		composeDown(env, target, &slots.Entry{Projects: mine}) // volumes stay until git has removed the worktree
 		warnEntryPorts(env, e)
 	}
 	// git may refuse (locked worktree, submodules): then the volumes and the slot are kept.
 	if err := git.RemoveWorktree(src.Path, target, force); err != nil {
 		return err
 	}
-	if e != nil && len(e.Projects) > 0 && compose.Available() {
-		for _, p := range e.Projects {
-			if other := projectUser(reg, target, p.Name); other != "" {
-				warnf(env, "keeping the volumes of Compose project %s: %s uses it too", p.Name, other)
-				continue
-			}
+	if len(mine) > 0 && compose.Available() {
+		for _, p := range mine {
 			if err := compose.RemoveProjectVolumes(p.Name); err != nil {
 				warnf(env, "%v", err)
 			}
@@ -106,6 +106,36 @@ func runRm(env Env, arg string, force bool) error {
 		}
 		return nil
 	})
+}
+
+// ownProjects drops the projects another worktree uses too: their containers may be its own, and
+// their volumes must stay.
+func ownProjects(env Env, reg *slots.Registry, target string, projects []slots.Project) ([]slots.Project, error) {
+	if len(projects) == 0 {
+		return nil, nil
+	}
+	gitDir, err := git.Dir(target)
+	if err != nil {
+		return nil, err
+	}
+	own, _, err := readNames(gitDir)
+	if err != nil {
+		own = nil
+	}
+	common, err := git.CommonDir(target)
+	if err != nil {
+		return nil, err
+	}
+	claims := otherClaims(common, target)
+	var out []slots.Project
+	for _, p := range projects {
+		if why := sharedWith(reg, claims, target, own, p); why != "" {
+			warnf(env, "keeping the volumes of Compose project %s: %s", p.Name, why)
+			continue
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 // isWorktreeRoot reports whether path is a directory that is itself a git worktree's top level.

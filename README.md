@@ -448,7 +448,7 @@ Docker Compose project and installed dependencies.
 | `treenv new --stdin-json` | The same, reading `{"name": "<branch>", "cwd": "<repo dir>"}` from stdin (`cwd` is optional). Progress goes to stderr and stdout carries only the path, so it can serve as Claude Code's `WorktreeCreate` hook. |
 | `treenv up [--reinstall] [path]` | Sets up the worktree containing `path` (default: the current folder). Safe to re-run: installs whose lockfile is unchanged are skipped unless `--reinstall`. |
 | `treenv down [path]` | Stops the worktree's Compose projects (`docker compose down`, without `-v`). Keeps volumes, slot and env files, and warns about ports still in use. |
-| `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove` (which also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database), and only if git succeeds deletes the worktree's volumes and frees its slot. A volume with a custom `name:` that doesn't include the worktree's project name is kept, since other worktrees may share it. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes files itself; keeps the branch. |
+| `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove` (which also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database), and only if git succeeds deletes the worktree's volumes and frees its slot. A volume with a custom `name:` that doesn't include the worktree's project name is kept, since other worktrees may share it. A Compose project another worktree also uses keeps its containers and volumes. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes files itself; keeps the branch. |
 | `treenv ls [--json]` | Lists this repo's worktrees: path, branch, `source` / `slot N` / `-`, ports, Compose projects. Each port is `live` or `down`; `PORT`, and `APP_`, `WEB_`, `API_`, `SERVER_`, `HTTP_`, `UI_`, `FRONTEND_`, `BACKEND_` or `VITE_PORT`, show as `http://localhost:<port>`. `--json` prints `[{path, branch, role, slot, ports, projects}]`, each port as `{port, live, file, key, url}` or `{port, live, project, service}`. The source worktree lists no ports. |
 | `treenv init` | Prints hook snippets for the tools it detects (`.claude/`, `.cursor/`, `.codex/`, `.config/wt.toml`, `.gtrconfig`), or for all of them. Writes nothing. |
 | `treenv --version` | Prints the version. |
@@ -538,6 +538,7 @@ treenv doesn't create a root `.env` that isn't there (setup scripts often copy `
 | Files treenv creates (a missing `.env`, `.treenv.compose.yaml`, `.local` siblings) | in the worktree, hidden from `git status` through `.git/info/exclude` |
 | Per-repo config | `.treenv.toml` (optional, committed), `.worktreeinclude` (optional, read from the main checkout) |
 | Which installs are up to date | `treenv-installs.json` in the worktree's git directory, removed with the worktree |
+| The worktree's Compose project names | `treenv-projects.json` in the worktree's git directory, kept by `git worktree move`, removed with the worktree |
 
 ## Troubleshooting
 

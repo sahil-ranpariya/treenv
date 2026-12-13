@@ -75,6 +75,27 @@ func runUp(env Env, arg string, reinstall bool) error {
 		return err
 	}
 
+	gitDir, err := git.Dir(target)
+	if err != nil {
+		return err
+	}
+	own, _, err := readNames(gitDir)
+	if err != nil {
+		warnf(env, "ignoring %s: %v", namesFile, err)
+		own = nil
+	}
+	claims := otherClaims(common, target)
+	if claims.unreadable != "" {
+		warnf(env, "%s; a project name may be shared", claims.unreadable)
+	}
+	// Read before the env copies below: only a .env this worktree already had says what it was called.
+	var envNames []slots.Project
+	for _, p := range composeProjects(tracked, common, target, worktreeSlug(wt)) {
+		if name := envProjectName(target, p.Dir); name != "" {
+			envNames = append(envNames, slots.Project{Name: name, Dir: p.Dir})
+		}
+	}
+
 	// Copy first: `compose config` fails on a service env_file that is still missing here.
 	if err := copyEnvFiles(env, src.Path, target); err != nil {
 		return err
@@ -100,6 +121,7 @@ func runUp(env Env, arg string, reinstall bool) error {
 	var slot int
 	var fresh bool // first up for this worktree
 	var stale map[int]*slots.Entry
+	var stored []slots.Project // projects, plus those of folders this branch no longer tracks
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
 		stale = r.Stale(folderExists)
 		for s := range stale {
@@ -111,21 +133,52 @@ func runUp(env Env, arg string, reinstall bool) error {
 		if slot, err = r.Allocate(target, common); err != nil {
 			return err
 		}
-		keepProjectNames(projects, r.Slots[slot].Projects)
-		// rm deletes volumes by project name: a branch crafted to share another worktree's name
-		// (the hash is short) must not get it.
-		for _, p := range projects {
-			if other := projectUser(r, target, p.Name); other != "" {
-				return fmt.Errorf("compose project %s is already used by %s", p.Name, other)
+		before := r.Slots[slot].Projects
+		// Lowest priority first: a moved v0.2 worktree's name (its .env, held by a slot just freed),
+		// the slot's entry, then the worktree's own names file.
+		keepProjectNames(projects, slices.DeleteFunc(slices.Clone(envNames), func(p slots.Project) bool {
+			return !staleHolds(stale, common, p.Name)
+		}))
+		keepProjectNames(projects, before)
+		keepProjectNames(projects, own)
+		// rm deletes volumes by project name, so a name another worktree has is not used. The own names
+		// file wins over a copied .env.
+		for i, p := range projects {
+			if slices.Contains(own, p) {
+				continue
+			}
+			free, other := freeName(r, claims, common, target, worktreeSlug(wt), p)
+			if other != "" {
+				warnf(env, "compose project %s is already used by %s; using %s", p.Name, other, free.Name)
+				projects[i] = free
 			}
 		}
-		r.Slots[slot].Projects = projects
+		stored = slices.Clone(projects)
+		for _, p := range append(slices.Clone(own), before...) {
+			if slices.ContainsFunc(stored, func(s slots.Project) bool { return s.Dir == p.Dir }) {
+				continue
+			}
+			if slices.Contains(own, p) || (claims.by(p) == "" && projectUser(r, target, p.Name) == "") {
+				stored = append(stored, p)
+			}
+		}
+		r.Slots[slot].Projects = stored
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	downStale(env, stale, available)
+	// Before writing the names file: the stale slots are already released, so their containers stop now or never.
+	downStale(env, stale, available, func(p slots.Project) bool {
+		// A claim from a folder that is gone (deleted, not yet pruned by git) keeps nothing running.
+		at := claims.by(p)
+		return (at != "" && folderExists(at)) || slices.ContainsFunc(stored, func(s slots.Project) bool { return s.Name == p.Name })
+	})
+	if len(stored) > 0 {
+		if err := writeNames(gitDir, stored); err != nil {
+			return err
+		}
+	}
 
 	writes, shifted, display, warnings, err := envPlan(src.Path, target, tracked, cfg, composeBases, slot)
 	if err != nil {
@@ -215,6 +268,16 @@ func projectUser(r *slots.Registry, path, name string) string {
 		}
 	}
 	return ""
+}
+
+// staleHolds reports whether a stale entry of this repository lists the project.
+func staleHolds(stale map[int]*slots.Entry, repo, name string) bool {
+	for _, e := range stale {
+		if e.Repo == repo && slices.ContainsFunc(e.Projects, func(p slots.Project) bool { return p.Name == name }) {
+			return true
+		}
+	}
+	return false
 }
 
 // folderExists reports whether path may still exist. Only a missing folder frees a slot;

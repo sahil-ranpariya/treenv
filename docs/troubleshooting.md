@@ -46,6 +46,19 @@ treenv keeps the volumes and slot, so nothing is lost.
 - **Locked worktree:** run `git worktree unlock <path>`, then `treenv rm` again.
 - **Worktree with submodules:** git only removes it with `treenv rm --force <branch>`. That discards uncommitted changes, inside submodules too, so commit and push them first.
 
+## compose project … is already used by …; using …
+
+Another worktree already has that Compose project, usually one you moved away from this path with `git worktree move`. treenv gives this worktree a new project, so its containers and volumes start empty, and the other worktree keeps its data.
+
+## keeping the volumes of Compose project …
+
+Another worktree uses the same Compose project, or treenv couldn't read another worktree's records to make sure it doesn't. `treenv rm` removed the worktree but left that project's containers and volumes alone. Once nothing uses them, remove them:
+
+```sh
+docker compose -p <project> down
+docker volume rm $(docker volume ls -q --filter label=com.docker.compose.project=<project>)
+```
+
 ## no free slot (max 500)
 
 Remove worktrees you no longer need with `treenv rm`. Slots of deleted folders are freed on the next `up`.

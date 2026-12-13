@@ -257,3 +257,29 @@ func TestWithTargets(t *testing.T) {
 		t.Error("WithTargets modified its input")
 	}
 }
+
+// With no folder, `down` must find the project by name alone: a .env where treenv was run, or an
+// exported COMPOSE_FILE, would point Compose at other files.
+func TestDownWithoutFolderIgnoresCwdAndComposeFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	bin := t.TempDir()
+	out := filepath.Join(bin, "out")
+	script := "#!/bin/sh\necho \"${COMPOSE_FILE-unset} $(ls -A)\" > '" + out + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("COMPOSE_FILE", "elsewhere.yaml")
+	if err := Down("", "p"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(b)); got != "unset" {
+		t.Errorf("docker saw %q, want no COMPOSE_FILE and an empty folder", got)
+	}
+}
