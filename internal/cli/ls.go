@@ -96,7 +96,7 @@ func ls(env Env, args []string) int {
 		if err == nil {
 			fs.Usage()
 		}
-		return 2
+		return usageExit(err)
 	}
 	list, err := worktrees(env)
 	if err != nil {
