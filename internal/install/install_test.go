@@ -66,7 +66,7 @@ func TestRunFakeAndMissing(t *testing.T) {
 	testutil.FakeTool(t, "npm", "installed")
 	var out bytes.Buffer
 	steps := []Step{{Dir: "a", Cmd: []string{"npm", "ci"}}, {Dir: "b", Cmd: []string{"npm", "ci"}}}
-	if w := Run(root, steps, "", false, &out); len(w) != 0 {
+	if w := Run(root, steps, "", false, Seed{}, &out); len(w) != 0 {
 		t.Fatalf("unexpected warnings %v", w)
 	}
 	for _, d := range []string{"a", "b"} {
@@ -74,7 +74,7 @@ func TestRunFakeAndMissing(t *testing.T) {
 			t.Fatalf("%s: %v", d, err)
 		}
 	}
-	w := Run(root, []Step{{Dir: ".", Cmd: []string{"nosuchtool", "x"}}}, "", false, &out)
+	w := Run(root, []Step{{Dir: ".", Cmd: []string{"nosuchtool", "x"}}}, "", false, Seed{}, &out)
 	if len(w) != 1 || !strings.Contains(w[0], "not found") {
 		t.Fatalf("got %v", w)
 	}
@@ -93,7 +93,7 @@ func TestRunRelativeCommandFromRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if w := Run(root, []Step{{Dir: ".", Cmd: []string{"./scripts/setup.sh"}}}, "", false, &out); len(w) != 0 {
+	if w := Run(root, []Step{{Dir: ".", Cmd: []string{"./scripts/setup.sh"}}}, "", false, Seed{}, &out); len(w) != 0 {
 		t.Fatalf("unexpected warnings %v", w)
 	}
 	if _, err := os.Stat(filepath.Join(root, "ran")); err != nil {
@@ -119,7 +119,7 @@ func ran(t *testing.T, root, state string, step Step, force bool) bool {
 	marker := filepath.Join(root, "ran")
 	_ = os.Remove(marker)
 	var out bytes.Buffer
-	Run(root, []Step{step}, state, force, &out)
+	Run(root, []Step{step}, state, force, Seed{}, &out)
 	_, err := os.Stat(marker)
 	return err == nil
 }
@@ -205,16 +205,16 @@ func TestRunRetriesAfterFailure(t *testing.T) {
 	testutil.FakeTool(t, "npm", "gate/ran") // fails while gate/ is missing
 	testutil.Write(t, root, "gate/x", "")
 	var out bytes.Buffer
-	if w := Run(root, []Step{step}, state, false, &out); len(w) != 0 {
+	if w := Run(root, []Step{step}, state, false, Seed{}, &out); len(w) != 0 {
 		t.Fatalf("first run: %v", w)
 	}
 	if err := os.RemoveAll(filepath.Join(root, "gate")); err != nil {
 		t.Fatal(err)
 	}
-	if w := Run(root, []Step{step}, state, true, &out); len(w) != 1 {
+	if w := Run(root, []Step{step}, state, true, Seed{}, &out); len(w) != 1 {
 		t.Fatalf("want the forced run to fail, got %v", w)
 	}
-	if w := Run(root, []Step{step}, state, false, &out); len(w) != 1 {
+	if w := Run(root, []Step{step}, state, false, Seed{}, &out); len(w) != 1 {
 		t.Fatalf("want the install to run again after a failure, got %v\n%s", w, out.String())
 	}
 }
@@ -234,9 +234,9 @@ func TestRunAnotherToolDropsTheRecord(t *testing.T) {
 
 	// Both lockfiles committed: each run has both steps, and neither must force the other to repeat.
 	var out bytes.Buffer
-	Run(root, []Step{npm, pnpm}, state, false, &out)
+	Run(root, []Step{npm, pnpm}, state, false, Seed{}, &out)
 	_ = os.Remove(filepath.Join(root, "ran"))
-	Run(root, []Step{npm, pnpm}, state, false, &out)
+	Run(root, []Step{npm, pnpm}, state, false, Seed{}, &out)
 	if _, err := os.Stat(filepath.Join(root, "ran")); err == nil {
 		t.Errorf("repo with two lockfiles reinstalled:\n%s", out.String())
 	}
@@ -269,7 +269,7 @@ func TestRunFailureDropsAConcurrentRecord(t *testing.T) {
 	}
 	fakeScript(t, "npm", "printf '%s' '"+string(good)+"' > '"+state+"'\nexit 1")
 	var out bytes.Buffer
-	Run(root, []Step{step}, state, false, &out)
+	Run(root, []Step{step}, state, false, Seed{}, &out)
 	testutil.FakeTool(t, "npm", "ran")
 	if !ran(t, root, state, step, false) {
 		t.Error("skipped after a failed install")
@@ -281,7 +281,7 @@ func TestRunLockfileChangedDuringInstall(t *testing.T) {
 	root, state, step := installFixture(t, "npm", "package-lock.json", "node_modules")
 	fakeScript(t, "npm", "echo v2 > package-lock.json")
 	var out bytes.Buffer
-	Run(root, []Step{step}, state, false, &out)
+	Run(root, []Step{step}, state, false, Seed{}, &out)
 	testutil.FakeTool(t, "npm", "ran")
 	if !ran(t, root, state, step, false) {
 		t.Error("the changed lockfile was recorded as installed")

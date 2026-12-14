@@ -347,7 +347,7 @@ func runInstall(env Env, target string, steps []install.Step, force bool) error 
 	}
 	// Per worktree rather than in the slot registry: the source has no slot, and git drops it with the worktree.
 	state := filepath.Join(gitDir, "treenv-installs.json")
-	for _, w := range install.Run(target, steps, state, force, env.Stderr) {
+	for _, w := range install.Run(target, steps, state, force, install.Seed{}, env.Stderr) {
 		warnf(env, "%s", w)
 	}
 	return nil
