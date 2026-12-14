@@ -54,11 +54,14 @@ func TestNewSeedsInstallsFromTheSource(t *testing.T) {
 
 	wt, stdout, stderr := newFast(t, src, sd)
 
-	want, err := filepath.EvalSymlinks(filepath.Join(src, "node_modules"))
-	if err != nil {
-		t.Fatal(err)
+	want := filepath.Join(src, "node_modules")
+	// SameFile: git may spell the same folder differently (macOS /private, Windows short names).
+	same := func(a, b string) bool {
+		x, errA := os.Stat(a)
+		y, errB := os.Stat(b)
+		return errA == nil && errB == nil && os.SameFile(x, y)
 	}
-	if len(from) != 1 || from[0] != want {
+	if len(from) != 1 || !same(from[0], want) {
 		t.Fatalf("cloned from %v, want %s; stderr: %s", from, want, stderr)
 	}
 	if exists(t, wt, "installed") {
