@@ -261,7 +261,7 @@ func TestUpWarnsWhenItReplacesTheEnvProjectName(t *testing.T) {
 				t.Errorf("warning lacks %q:\n%s", want, errs)
 			}
 		}
-		if errs = upStderr(t, wt, sd); strings.Contains(errs, "legacy_db") {
+		if errs = upStderr(t, wt, sd); strings.Contains(errs, "docker volume ls") {
 			t.Errorf("second up warned again:\n%s", errs)
 		}
 	})
@@ -277,7 +277,7 @@ func TestUpWarnsWhenItReplacesTheEnvProjectName(t *testing.T) {
 	t.Run("no name in .env", func(t *testing.T) {
 		_, wt, sd := envNameFixture(t)
 		testutil.Write(t, wt, ".env", "PORT=3000\n")
-		if errs := upStderr(t, wt, sd); strings.Contains(errs, "starts with empty volumes") {
+		if errs := upStderr(t, wt, sd); strings.Contains(errs, "docker volume ls") {
 			t.Errorf("warned without an old name:\n%s", errs)
 		}
 	})
@@ -285,8 +285,35 @@ func TestUpWarnsWhenItReplacesTheEnvProjectName(t *testing.T) {
 		_, wt, sd := envNameFixture(t)
 		upStderr(t, wt, sd)
 		testutil.Write(t, wt, ".env", "COMPOSE_PROJECT_NAME=legacy_db\n")
-		if errs := upStderr(t, wt, sd); strings.Contains(errs, "starts with empty volumes") {
-			t.Errorf("called the worktree's own project empty:\n%s", errs)
+		errs := upStderr(t, wt, sd) // puts the recorded name back
+		if !strings.Contains(errs, "from legacy_db to") || strings.Contains(errs, "empty") {
+			t.Errorf("want the change reported without calling the database empty:\n%s", errs)
+		}
+	})
+	t.Run("symlinked .env is not rewritten", func(t *testing.T) {
+		_, wt, sd := envNameFixture(t)
+		shared := filepath.Join(t.TempDir(), "shared.env")
+		if err := os.WriteFile(shared, []byte("COMPOSE_PROJECT_NAME=legacy_db\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(shared, filepath.Join(wt, ".env")); err != nil {
+			t.Fatal(err)
+		}
+		if errs := upStderr(t, wt, sd); strings.Contains(errs, "docker volume ls") {
+			t.Errorf("reported a change that did not happen:\n%s", errs)
+		}
+	})
+	t.Run("no Docker on the first up", func(t *testing.T) {
+		_, wt, sd := envNameFixture(t)
+		testutil.Write(t, wt, ".env", "COMPOSE_PROJECT_NAME=legacy_db\n")
+		fakeDocker(t, `exit 1`)
+		if errs := upStderr(t, wt, sd); strings.Contains(errs, "docker volume ls") {
+			t.Errorf("reported a change that did not happen:\n%s", errs)
+		}
+		fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;; *" config "*) echo '{"services":{}}';; esac`)
+		errs := upStderr(t, wt, sd)
+		if now := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME"); !strings.Contains(errs, "from legacy_db to "+now) {
+			t.Errorf("the switch to %s went unreported:\n%s", now, errs)
 		}
 	})
 	t.Run("name used by another worktree", func(t *testing.T) {

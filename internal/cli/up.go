@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -123,6 +124,7 @@ func runUp(env Env, arg string, reinstall bool) error {
 	var fresh bool // first up for this worktree
 	var stale map[int]*slots.Entry
 	var stored []slots.Project // projects, plus those of folders this branch no longer tracks
+	taken := map[string]bool{} // names the "already used by" warning has explained
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
 		orphaned := followOwners(r, target)
 		stale = r.Stale(folderExists)
@@ -146,7 +148,6 @@ func runUp(env Env, arg string, reinstall bool) error {
 		keepProjectNames(projects, own)
 		// rm deletes volumes by project name, so a name another worktree has is not used. The own names
 		// file wins over a copied .env.
-		taken := map[string]bool{} // already explained by the "already used by" warning
 		for i, p := range projects {
 			if slices.Contains(own, p) {
 				continue
@@ -156,16 +157,6 @@ func runUp(env Env, arg string, reinstall bool) error {
 				warnf(env, "compose project %s is already used by %s; using %s", p.Name, other, free.Name)
 				taken[p.Name] = true
 				projects[i] = free
-			}
-		}
-		for _, p := range projects {
-			i := slices.IndexFunc(envNames, func(e slots.Project) bool { return e.Dir == p.Dir })
-			// A recorded name is the project this worktree already had, with its volumes.
-			if i < 0 || slices.Contains(own, p) || slices.Contains(before, p) {
-				continue
-			}
-			if old := envNames[i].Name; old != p.Name && !taken[old] {
-				warnf(env, "compose project in %s was %s (from its .env); it is now %s, which starts with empty volumes. %s's volumes are kept: docker volume ls --filter label=com.docker.compose.project=%s", p.Dir, old, p.Name, old, old)
 			}
 		}
 		stored = slices.Clone(projects)
@@ -212,6 +203,13 @@ func runUp(env Env, arg string, reinstall bool) error {
 		return err
 	}
 	display = append(display, composeDisplay...)
+	// Read back rather than predict: a symlinked or tracked .env, or no Docker, leaves the old name in place.
+	for _, e := range envNames {
+		if now := envProjectName(target, e.Dir); now != "" && now != e.Name && !taken[e.Name] {
+			warnf(env, "COMPOSE_PROJECT_NAME in %s changed from %s to %s, which does not share %s's volumes; they are not deleted: docker volume ls --filter label=com.docker.compose.project=%s",
+				path.Join(e.Dir, ".env"), e.Name, now, e.Name, e.Name)
+		}
+	}
 	// After Compose isolation, which may have just created the root .env.
 	name := names.BranchSlug(worktreeSlug(wt)) // a detached worktree's folder name can hold anything
 	switch {

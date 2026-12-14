@@ -12,9 +12,6 @@ jobs:
     environment: release # holds TAP_DEPLOY_KEY
     permissions:
       contents: write
-      id-token: write # the three below: signed provenance for the archives
-      attestations: write
-      artifact-metadata: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -35,9 +32,23 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+
+  # Its own job: go test never gets a signing token, and a failure here can be re-run without blocking npm.
+  attest:
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the three here: signed provenance for the archives
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-checksums: dist/checksums.txt
+          subject-checksums: checksums.txt
 
   npm:
     needs: goreleaser
