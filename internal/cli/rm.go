@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/sahil-ranpariya/treenv/internal/compose"
 	"github.com/sahil-ranpariya/treenv/internal/git"
@@ -80,7 +81,8 @@ func runRm(env Env, arg string, force bool) error {
 	if err != nil {
 		return err
 	}
-	_, e := reg.Find(target)
+	followOwners(reg, target)
+	slot, e := reg.Find(target)
 	var mine []slots.Project // the entry's projects that no other worktree uses
 	if e != nil {
 		if mine, err = ownProjects(env, reg, target, e.Projects); err != nil {
@@ -100,12 +102,27 @@ func runRm(env Env, arg string, force bool) error {
 			}
 		}
 	}
-	return slots.Update(env.StateDir, func(r *slots.Registry) error {
-		if s, e := r.Find(target); e != nil {
+	var dropped []*slots.Entry // entries nobody claims, released here: their containers stop, as in up
+	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
+		dropped = nil
+		for s, o := range followOwners(r, target) {
+			if r.Slots[s] == nil {
+				dropped = append(dropped, o)
+			}
+		}
+		// The slot found above first: git has removed the names file that told whose an entry is, so the
+		// one at target's path may now be another's.
+		if cur := r.Slots[slot]; e != nil && len(e.Projects) > 0 && cur != nil && cur.Repo == e.Repo && slices.Equal(cur.Projects, e.Projects) {
+			r.Release(slot)
+		} else if s, cur := r.Find(target); cur != nil {
 			r.Release(s)
 		}
 		return nil
 	})
+	for _, d := range dropped {
+		composeDown(env, d.Path, d)
+	}
+	return err
 }
 
 // ownProjects drops the projects another worktree uses too: their containers may be its own, and

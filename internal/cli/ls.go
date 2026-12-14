@@ -128,6 +128,7 @@ func worktrees(env Env) ([]lsWorktree, error) {
 	if err != nil {
 		return nil, err
 	}
+	followOwners(reg, "") // in memory: up and rm save it
 	srcPath := ""
 	if src, err := git.Source(env.Dir); err == nil {
 		srcPath = src.Path

@@ -48,7 +48,7 @@ treenv keeps the volumes and slot, so nothing is lost.
 
 ## compose project … is already used by …; using …
 
-Another worktree already has that Compose project, usually one you moved away from this path with `git worktree move`. treenv gives this worktree a new project, so its containers and volumes start empty, and the other worktree keeps its data.
+Another worktree already has that Compose project, usually one you moved away from this path with `git worktree move`. treenv gives this worktree a new project and slot, so its containers and volumes start empty, and the other worktree keeps its data and ports.
 
 ## keeping the volumes of Compose project …
 

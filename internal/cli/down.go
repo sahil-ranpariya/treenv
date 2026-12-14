@@ -39,6 +39,7 @@ func down(env Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "treenv: %v\n", err)
 		return 1
 	}
+	followOwners(reg, target) // in memory: up and rm save it
 	_, e := reg.Find(target)
 	if e == nil {
 		fmt.Fprintln(env.Stdout, "nothing to stop")
