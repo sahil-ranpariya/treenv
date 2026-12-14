@@ -23,7 +23,7 @@ func down(env Env, args []string) int {
 		if err == nil {
 			fs.Usage()
 		}
-		return 2
+		return usageExit(err)
 	}
 	arg := ""
 	if len(pos) == 1 {

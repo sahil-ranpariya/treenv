@@ -24,7 +24,7 @@ func newCmd(env Env, args []string) int {
 	stdinJSON := fs.Bool("stdin-json", false, "read {\"name\", \"cwd\"} from stdin")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
-		return 2
+		return usageExit(err)
 	}
 	if len(pos) != 1 && !(*stdinJSON && len(pos) == 0) || *stdinJSON && len(pos) > 0 {
 		fs.Usage()

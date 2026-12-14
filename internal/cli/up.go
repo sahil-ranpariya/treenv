@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -36,7 +37,7 @@ func up(env Env, args []string) int {
 		if err == nil {
 			fs.Usage()
 		}
-		return 2
+		return usageExit(err)
 	}
 	arg := ""
 	if len(pos) == 1 {
@@ -123,6 +124,7 @@ func runUp(env Env, arg string, reinstall bool) error {
 	var fresh bool // first up for this worktree
 	var stale map[int]*slots.Entry
 	var stored []slots.Project // projects, plus those of folders this branch no longer tracks
+	taken := map[string]bool{} // names the "already used by" warning has explained
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
 		orphaned := followOwners(r, target)
 		stale = r.Stale(folderExists)
@@ -153,6 +155,7 @@ func runUp(env Env, arg string, reinstall bool) error {
 			free, other := freeName(r, claims, common, target, worktreeSlug(wt), p)
 			if other != "" {
 				warnf(env, "compose project %s is already used by %s; using %s", p.Name, other, free.Name)
+				taken[p.Name] = true
 				projects[i] = free
 			}
 		}
@@ -200,6 +203,13 @@ func runUp(env Env, arg string, reinstall bool) error {
 		return err
 	}
 	display = append(display, composeDisplay...)
+	// Read back rather than predict: a symlinked or tracked .env, or no Docker, leaves the old name in place.
+	for _, e := range envNames {
+		if now := envProjectName(target, e.Dir); now != "" && now != e.Name && !taken[e.Name] {
+			warnf(env, "COMPOSE_PROJECT_NAME in %s changed from %s to %s, which does not share %s's volumes; they are not deleted: docker volume ls --filter label=com.docker.compose.project=%s",
+				path.Join(e.Dir, ".env"), e.Name, now, e.Name, e.Name)
+		}
+	}
 	// After Compose isolation, which may have just created the root .env.
 	name := names.BranchSlug(worktreeSlug(wt)) // a detached worktree's folder name can hold anything
 	switch {

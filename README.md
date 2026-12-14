@@ -62,6 +62,8 @@ It is a single Go binary for macOS, Linux and Windows. It needs no config for th
 
 Check it works with `treenv --version`.
 
+From v0.2.1, release archives carry signed build provenance. Check one with `gh attestation verify <archive> -R sahil-ranpariya/treenv`.
+
 To try it without installing, run this inside any git repo. It prints the hook config for the tools it finds and **writes nothing**:
 
 ```sh
@@ -452,6 +454,7 @@ Docker Compose project and installed dependencies.
 | `treenv ls [--json]` | Lists this repo's worktrees: path, branch, `source` / `slot N` / `-`, ports, Compose projects. Each port is `live` or `down`; `PORT`, and `APP_`, `WEB_`, `API_`, `SERVER_`, `HTTP_`, `UI_`, `FRONTEND_`, `BACKEND_` or `VITE_PORT`, show as `http://localhost:<port>`. `--json` prints `[{path, branch, role, slot, ports, projects}]`, each port as `{port, live, file, key, url}` or `{port, live, project, service}`. The source worktree lists no ports. |
 | `treenv init` | Prints hook snippets for the tools it detects (`.claude/`, `.cursor/`, `.codex/`, `.config/wt.toml`, `.gtrconfig`), or for all of them. Writes nothing. |
 | `treenv --version` | Prints the version. |
+| `treenv --help` | Lists the commands. `treenv <command> --help` shows one command's usage. |
 
 Exit codes: `0` success, `1` error, `2` wrong usage. Errors and warnings start with `treenv:` on stderr.
 

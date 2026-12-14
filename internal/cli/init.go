@@ -10,6 +10,9 @@ import (
 func initCmd(env Env, args []string) int {
 	if len(args) > 0 {
 		fmt.Fprint(env.Stderr, "usage: treenv init\n")
+		if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+			return 0
+		}
 		return 2
 	}
 	root, err := git.Toplevel(env.Dir)

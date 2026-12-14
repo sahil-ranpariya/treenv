@@ -24,7 +24,7 @@ func rm(env Env, args []string) int {
 		if err == nil {
 			fs.Usage()
 		}
-		return 2
+		return usageExit(err)
 	}
 	if err := runRm(env, pos[0], *force); err != nil {
 		fmt.Fprintf(env.Stderr, "treenv: %v\n", err)

@@ -10,6 +10,14 @@ Include the treenv version (`treenv --version`), your OS, and the steps to repro
 
 Only the latest release gets security fixes.
 
+## Verifying a download
+
+From v0.2.1, each archive on GitHub Releases carries signed build provenance:
+
+```sh
+gh attestation verify <archive> -R sahil-ranpariya/treenv
+```
+
 ## What treenv does with untrusted branches
 
 See [Security](README.md#security) in the README.

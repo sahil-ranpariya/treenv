@@ -50,6 +50,10 @@ treenv keeps the volumes and slot, so nothing is lost.
 
 Another worktree already has that Compose project, usually one you moved away from this path with `git worktree move`. treenv gives this worktree a new project and slot, so its containers and volumes start empty, and the other worktree keeps its data and ports.
 
+## COMPOSE_PROJECT_NAME in .env changed from … to …
+
+Your worktree's `.env` named a different Compose project from the one treenv uses for this worktree, so treenv rewrote it. The new project doesn't share the old one's volumes, so a database you filled under the old name isn't in it. Nothing is deleted. List the old volumes with `docker volume ls --filter label=com.docker.compose.project=<old name>`.
+
 ## keeping the volumes of Compose project …
 
 Another worktree uses the same Compose project, or treenv couldn't read another worktree's records to make sure it doesn't. `treenv rm` removed the worktree but left that project's containers and volumes alone. Once nothing uses them, remove them:
