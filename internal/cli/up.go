@@ -26,6 +26,9 @@ import (
 
 const upUsage = "usage: treenv up [--reinstall] [path]\n"
 
+// installsFile records, in a worktree's git directory, what treenv last installed there.
+const installsFile = "treenv-installs.json"
+
 // up isolates a worktree: slot, env file copies, shifted ports, Compose override and installs. Safe to re-run.
 func up(env Env, args []string) int {
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
@@ -70,7 +73,7 @@ func runUp(env Env, arg string, reinstall bool) error {
 			msg += "; installing dependencies"
 		}
 		fmt.Fprintln(env.Stdout, msg)
-		return runInstall(env, target, steps, reinstall)
+		return runInstall(env, target, steps, reinstall, install.Seed{})
 	}
 	common, err := git.CommonDir(target)
 	if err != nil {
@@ -241,7 +244,11 @@ func runUp(env Env, arg string, reinstall bool) error {
 	if cfg, err = sourceInstall(env, cfg, src.Path); err != nil {
 		return err
 	}
-	return runInstall(env, target, install.Steps(cfg.Install.Commands, tracked, readTarget(target)), reinstall)
+	var seed install.Seed
+	if srcGit, err := git.Dir(src.Path); err == nil {
+		seed = install.Seed{Root: src.Path, State: filepath.Join(srcGit, installsFile)}
+	}
+	return runInstall(env, target, install.Steps(cfg.Install.Commands, tracked, readTarget(target)), reinstall, seed)
 }
 
 // sourceInstall applies the main checkout's say over installs: a branch's .treenv.toml must not run
@@ -339,15 +346,16 @@ func readTarget(target string) func(rel string) ([]byte, error) {
 	}
 }
 
-// runInstall installs dependencies. Their output goes to stderr so stdout stays machine-readable.
-func runInstall(env Env, target string, steps []install.Step, force bool) error {
+// runInstall installs dependencies, cloning from seed where it can. Output goes to stderr so stdout
+// stays machine-readable.
+func runInstall(env Env, target string, steps []install.Step, force bool, seed install.Seed) error {
 	gitDir, err := git.Dir(target)
 	if err != nil {
 		return err
 	}
 	// Per worktree rather than in the slot registry: the source has no slot, and git drops it with the worktree.
-	state := filepath.Join(gitDir, "treenv-installs.json")
-	for _, w := range install.Run(target, steps, state, force, install.Seed{}, env.Stderr) {
+	state := filepath.Join(gitDir, installsFile)
+	for _, w := range install.Run(target, steps, state, force, seed, env.Stderr) {
 		warnf(env, "%s", w)
 	}
 	return nil

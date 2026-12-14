@@ -60,6 +60,8 @@ treenv installs for each tracked lockfile: npm, pnpm, Yarn, Bun, uv, Poetry, Pip
 
 Installing runs the branch's own package scripts, so only create worktrees for branches you would run.
 
+From v0.3.0, a new worktree can get a copy-on-write clone of your main checkout's `node_modules` instead of an `npm ci`, Yarn classic or `bun install`. It needs APFS (macOS), Btrfs or XFS, the same lockfile, and a project without `preinstall`, `install`, `postinstall` or `prepare` scripts. Run `treenv up --reinstall` in your main checkout once first, and again after installing there by hand. [All the conditions](https://github.com/sahil-ranpariya/treenv#readme).
+
 ## Other ignored files: `.worktreeinclude`
 
 From v0.2.0. For ignored files that aren't env files, such as `.npmrc` or local configs, list them in a `.worktreeinclude` at the root of the source worktree (normally your main checkout), in `.gitignore` syntax:

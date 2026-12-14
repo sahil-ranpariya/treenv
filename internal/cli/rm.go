@@ -13,7 +13,7 @@ import (
 
 const rmUsage = "usage: treenv rm [--force] <branch|path>\n"
 
-// rm removes a worktree through `git worktree remove` only; treenv never deletes files itself. The branch is kept.
+// rm removes a worktree through `git worktree remove` only; treenv never deletes your files itself. The branch is kept.
 func rm(env Env, args []string) int {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)

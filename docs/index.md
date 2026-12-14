@@ -20,7 +20,7 @@ treenv is a small command-line tool that sets all of that up for each worktree.
 
 - **It is the setup step, not another worktree manager.** Keep using Claude Code, Cursor, Codex, worktrunk, gtr or plain `git worktree add`, and [call treenv as a hook](hooks.md).
 - **It is a single native binary** for macOS, Linux and Windows, with no config needed for the common case.
-- **It is careful with your files.** It never edits a committed file, never deletes files itself and never kills a process.
+- **It is careful with your files.** It never edits a committed file, never deletes your files and never kills a process.
 
 ## Try it
 
