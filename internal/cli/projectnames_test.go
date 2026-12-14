@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -221,4 +222,84 @@ func TestUpStopsContainersOfADeletedWorktree(t *testing.T) {
 		}
 	}
 	t.Errorf("containers left running; docker calls: %v", dockerCalls(t, log))
+}
+
+// envNameFixture is rmFixture before the first up: wt has a Compose file but no .env and no slot.
+func envNameFixture(t *testing.T) (src, wt, sd string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	src, wt, _ = setupRepo(t)
+	fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;; *" config "*) echo '{"services":{}}';; esac`)
+	testutil.Write(t, src, "compose.yaml", "services: {}\n")
+	testutil.Commit(t, src, "compose")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	return src, wt, t.TempDir()
+}
+
+func upStderr(t *testing.T, wt, sd string) string {
+	t.Helper()
+	code, _, errs := runCmd(t, wt, sd, "up")
+	if code != 0 {
+		t.Fatalf("up: exit %d: %s", code, errs)
+	}
+	return errs
+}
+
+func TestUpWarnsWhenItReplacesTheEnvProjectName(t *testing.T) {
+	t.Run("replaced", func(t *testing.T) {
+		_, wt, sd := envNameFixture(t)
+		testutil.Write(t, wt, ".env", "COMPOSE_PROJECT_NAME=legacy_db\n")
+		errs := upStderr(t, wt, sd)
+		now := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME")
+		if now == "legacy_db" {
+			t.Fatal("name kept; this test needs the replaced case")
+		}
+		for _, want := range []string{"legacy_db", now, "docker volume ls --filter label=com.docker.compose.project=legacy_db"} {
+			if !strings.Contains(errs, want) {
+				t.Errorf("warning lacks %q:\n%s", want, errs)
+			}
+		}
+		if errs = upStderr(t, wt, sd); strings.Contains(errs, "legacy_db") {
+			t.Errorf("second up warned again:\n%s", errs)
+		}
+	})
+	t.Run("committed .env", func(t *testing.T) {
+		_, wt, sd := envNameFixture(t)
+		testutil.Write(t, wt, ".env", "COMPOSE_PROJECT_NAME=legacy_db\n")
+		testutil.Git(t, wt, "add", "-f", ".env")
+		testutil.Git(t, wt, "commit", "-qm", "env")
+		if errs := upStderr(t, wt, sd); strings.Contains(errs, "legacy_db") {
+			t.Errorf("warned about a committed .env:\n%s", errs)
+		}
+	})
+	t.Run("no name in .env", func(t *testing.T) {
+		_, wt, sd := envNameFixture(t)
+		testutil.Write(t, wt, ".env", "PORT=3000\n")
+		if errs := upStderr(t, wt, sd); strings.Contains(errs, "starts with empty volumes") {
+			t.Errorf("warned without an old name:\n%s", errs)
+		}
+	})
+	t.Run(".env edited after up", func(t *testing.T) {
+		_, wt, sd := envNameFixture(t)
+		upStderr(t, wt, sd)
+		testutil.Write(t, wt, ".env", "COMPOSE_PROJECT_NAME=legacy_db\n")
+		if errs := upStderr(t, wt, sd); strings.Contains(errs, "starts with empty volumes") {
+			t.Errorf("called the worktree's own project empty:\n%s", errs)
+		}
+	})
+	t.Run("name used by another worktree", func(t *testing.T) {
+		src, wt, sd, _ := rmFixture(t)
+		moved := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME")
+		auth := filepath.Join(filepath.Dir(src), "auth")
+		testutil.Git(t, src, "worktree", "move", wt, auth)
+		testutil.Git(t, auth, "switch", "-c", "auth-v2")
+		testutil.Git(t, src, "worktree", "add", wt, "feat")
+		testutil.Write(t, wt, ".env", "COMPOSE_PROJECT_NAME="+moved+"\n")
+		errs := upStderr(t, wt, sd)
+		if n := strings.Count(errs, "compose project"); n != 1 || !strings.Contains(errs, "is already used by") {
+			t.Errorf("want only the collision warning, got %d:\n%s", n, errs)
+		}
+	})
 }

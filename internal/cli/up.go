@@ -146,6 +146,7 @@ func runUp(env Env, arg string, reinstall bool) error {
 		keepProjectNames(projects, own)
 		// rm deletes volumes by project name, so a name another worktree has is not used. The own names
 		// file wins over a copied .env.
+		taken := map[string]bool{} // already explained by the "already used by" warning
 		for i, p := range projects {
 			if slices.Contains(own, p) {
 				continue
@@ -153,7 +154,18 @@ func runUp(env Env, arg string, reinstall bool) error {
 			free, other := freeName(r, claims, common, target, worktreeSlug(wt), p)
 			if other != "" {
 				warnf(env, "compose project %s is already used by %s; using %s", p.Name, other, free.Name)
+				taken[p.Name] = true
 				projects[i] = free
+			}
+		}
+		for _, p := range projects {
+			i := slices.IndexFunc(envNames, func(e slots.Project) bool { return e.Dir == p.Dir })
+			// A recorded name is the project this worktree already had, with its volumes.
+			if i < 0 || slices.Contains(own, p) || slices.Contains(before, p) {
+				continue
+			}
+			if old := envNames[i].Name; old != p.Name && !taken[old] {
+				warnf(env, "compose project in %s was %s (from its .env); it is now %s, which starts with empty volumes. %s's volumes are kept: docker volume ls --filter label=com.docker.compose.project=%s", p.Dir, old, p.Name, old, old)
 			}
 		}
 		stored = slices.Clone(projects)
