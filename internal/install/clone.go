@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sahil-ranpariya/treenv/internal/clone"
+	"github.com/sahil-ranpariya/treenv/internal/safefile"
 )
 
 // Seed is a worktree whose node_modules an eligible step may clone instead of installing. The zero
@@ -23,7 +24,8 @@ type Seed struct {
 	State string // its install record
 }
 
-var cloneTree = clone.Tree // replaced by tests: most filesystems can't clone
+// CloneTree is the clone itself; tests replace it, since most filesystems can't clone.
+var CloneTree = clone.Tree
 
 // cloneable are the installs a clone can stand in for, with the file each tool rewrites in
 // node_modules on every install ("" when it writes none).
@@ -32,6 +34,9 @@ var cloneable = map[string]string{
 	"yarn install --frozen-lockfile": ".yarn-integrity", // Yarn Berry runs --immutable, so it isn't here
 	"bun install --frozen-lockfile":  "",
 }
+
+// installScripts are the project's own package.json scripts that an install runs and a clone would not.
+var installScripts = []string{"preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"}
 
 // stampSuffix marks the record entry that tells which install a step's node_modules holds.
 const stampSuffix = " (node_modules)"
@@ -68,7 +73,11 @@ func fromSeed(seed Seed, root string, s Step, name, hash string, out io.Writer) 
 	if record[key] != hash || before == "" || record[key+stampSuffix] != before {
 		return false, nil
 	}
-	dirs := moduleDirs(seed.Root, s.Dir)
+	dirs, packages := moduleDirs(seed.Root, s.Dir)
+	// Read from the worktree being set up: its branch decides what an install here would run.
+	if slices.ContainsFunc(packages, func(p string) bool { return runsScripts(filepath.Join(root, filepath.FromSlash(p))) }) {
+		return false, nil
+	}
 	for _, dir := range dirs {
 		if _, err := os.Lstat(modules(root, dir)); !errors.Is(err, fs.ErrNotExist) {
 			return false, nil // never touch what is already there
@@ -86,7 +95,7 @@ func fromSeed(seed Seed, root string, s Step, name, hash string, out io.Writer) 
 		return false, err
 	}
 	for _, dir := range dirs {
-		switch err := cloneTree(modules(seed.Root, dir), modules(root, dir)); {
+		switch err := CloneTree(modules(seed.Root, dir), modules(root, dir)); {
 		case errors.Is(err, errors.ErrUnsupported):
 			return undo(nil)
 		case err != nil:
@@ -102,15 +111,30 @@ func fromSeed(seed Seed, root string, s Step, name, hash string, out io.Writer) 
 	return true, nil
 }
 
-// moduleDirs returns the folders under root whose node_modules make up the install in dir: dir itself
-// and the workspaces it links to. It returns none if any link would not survive being copied to another
-// worktree (absolute, or pointing out of this one), or if a node_modules is not a real folder.
-func moduleDirs(root, dir string) []string {
-	dirs := []string{dir}
+// runsScripts reports whether installing the package in dir would run a script of its own. An
+// unreadable package.json counts: when in doubt, install.
+func runsScripts(dir string) bool {
+	b, err := safefile.Read(filepath.Join(dir, "package.json"), 1<<20)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	var pkg struct{ Scripts map[string]string }
+	if err != nil || json.Unmarshal(b, &pkg) != nil {
+		return true
+	}
+	return slices.ContainsFunc(installScripts, func(n string) bool { return pkg.Scripts[n] != "" })
+}
+
+// moduleDirs returns the folders under root whose node_modules make up the install in dir (dir itself
+// and the workspaces it links to), and every package folder of that install. It returns none if any
+// link would not survive being copied to another worktree (absolute, or pointing out of this one), or
+// if a node_modules is not a real folder.
+func moduleDirs(root, dir string) (dirs, packages []string) {
+	dirs, packages = []string{dir}, []string{dir}
 	for i := 0; i < len(dirs); i++ {
 		modules := filepath.Join(root, filepath.FromSlash(dirs[i]), "node_modules")
 		if fi, err := os.Lstat(modules); err != nil || !fi.IsDir() {
-			return nil
+			return nil, nil
 		}
 		err := filepath.WalkDir(modules, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.Type()&fs.ModeSymlink == 0 {
@@ -125,17 +149,21 @@ func moduleDirs(root, dir string) []string {
 				return fmt.Errorf("%s points outside the worktree", p)
 			}
 			to := path.Clean(filepath.ToSlash(rel))
-			if slices.Contains(strings.Split(to, "/"), "node_modules") || slices.Contains(dirs, to) {
+			if slices.Contains(strings.Split(to, "/"), "node_modules") || slices.Contains(packages, to) {
 				return nil
 			}
+			if fi, err := os.Stat(filepath.Join(root, rel)); err != nil || !fi.IsDir() {
+				return nil
+			}
+			packages = append(packages, to)
 			if _, err := os.Lstat(filepath.Join(root, rel, "node_modules")); err == nil {
 				dirs = append(dirs, to)
 			}
 			return nil
 		})
 		if err != nil {
-			return nil
+			return nil, nil
 		}
 	}
-	return dirs
+	return dirs, packages
 }

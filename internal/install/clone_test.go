@@ -21,12 +21,12 @@ var npmCI = []string{"npm", "ci"}
 func fakeClone(t *testing.T, result func(src, dst string) error) *[]string {
 	t.Helper()
 	var calls []string
-	old := cloneTree
-	cloneTree = func(src, dst string) error {
+	old := CloneTree
+	CloneTree = func(src, dst string) error {
 		calls = append(calls, src)
 		return result(src, dst)
 	}
-	t.Cleanup(func() { cloneTree = old })
+	t.Cleanup(func() { CloneTree = old })
 	return &calls
 }
 
@@ -221,6 +221,36 @@ func TestRunCloneFallsBackToInstall(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(root, "node_modules")); !os.IsNotExist(err) {
 				t.Errorf("a half-made node_modules is left: %v", err)
+			}
+		})
+	}
+}
+
+// npm ci runs the project's own install scripts; a clone would not, so those projects install.
+func TestRunCloneAndInstallScripts(t *testing.T) {
+	for name, c := range map[string]struct {
+		file, json string
+		clones     bool
+	}{
+		"postinstall":             {"package.json", `{"scripts":{"postinstall":"prisma generate"}}`, false},
+		"prepare":                 {"package.json", `{"scripts":{"prepare":"husky"}}`, false},
+		"preinstall":              {"package.json", `{"scripts":{"preinstall":"x"}}`, false},
+		"a workspace's prepare":   {"packages/ui/package.json", `{"scripts":{"prepare":"tsc"}}`, false},
+		"unreadable package.json": {"package.json", `{`, false},
+		"other scripts":           {"package.json", `{"scripts":{"dev":"vite","build":"vite build"}}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, seed, step := cloneFixture(t, ".", npmCI, func(seedRoot string) {
+				if strings.HasPrefix(c.file, "packages/") { // a workspace with no node_modules of its own
+					testutil.Write(t, seedRoot, c.file, "{}")
+					link(t, filepath.Join("..", "packages", "ui"), filepath.Join(seedRoot, "node_modules", "ui"))
+				}
+			})
+			testutil.Write(t, root, c.file, c.json)
+			calls := fakeClone(t, copied)
+			installed, out, warns := runFrom(root, seed, step, false)
+			if installed == c.clones || (len(*calls) > 0) != c.clones {
+				t.Errorf("installed=%v calls=%v warns=%v out=%q", installed, *calls, warns, out)
 			}
 		})
 	}
