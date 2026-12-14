@@ -62,6 +62,8 @@ It is a single Go binary for macOS, Linux and Windows. It needs no config for th
 
 Check it works with `treenv --version`.
 
+From v0.2.1, release archives carry signed build provenance. Check one with `gh attestation verify <archive> -R sahil-ranpariya/treenv`.
+
 To try it without installing, run this inside any git repo. It prints the hook config for the tools it finds and **writes nothing**:
 
 ```sh
