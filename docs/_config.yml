@@ -6,6 +6,8 @@ baseurl: /treenv
 theme: minima
 permalink: pretty
 plugins: [jekyll-seo-tag, jekyll-sitemap, jekyll-relative-links]
+webmaster_verifications:
+  google: ksFChcbAb2txI2qwcoSXgyQAfck5Ound2RaI4LfNjiM
 header_pages: [install.md, quick-start.md, hooks.md, configuration.md, troubleshooting.md]
 defaults:
   - scope: { path: "" }
