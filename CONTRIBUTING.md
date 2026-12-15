@@ -23,4 +23,4 @@ CI runs the same on Linux, macOS and Windows.
 
 - Keep each one to a single change, with a test for new behaviour.
 - Update the README and the site pages in `docs/` when behaviour changes.
-- Keep treenv's safety rules: never edit a committed file, never delete files itself, never kill a process.
+- Keep treenv's safety rules: never edit a committed file, never delete the user's files, never kill a process.

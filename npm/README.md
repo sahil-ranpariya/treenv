@@ -10,7 +10,7 @@
 
 <p align="center">
   Single static binary · npm provenance · SHA-256 checksums · tested on Linux, macOS and Windows<br>
-  Never edits a committed file, never deletes files itself, never kills a process
+  Never edits a committed file, never deletes your files, never kills a process
 </p>
 
 **Run every branch of your app at the same time.** Git worktrees isolate your code, but not what it runs on: every checkout wants port 3000, the same Docker database, and a `.env` that git never copied. `treenv` gives each worktree its own **ports**, **env files**, **Docker Compose project** and **installed dependencies**, so several branches, or several AI coding agents, run side by side without colliding.
@@ -31,7 +31,7 @@
 
 - **No config needed** for the common case. An optional `.treenv.toml` covers the rest.
 - **Works with your tools:** Claude Code, Cursor, Codex, worktrunk, gtr or plain `git worktree add`.
-- **Safe by default:** never edits a committed file, never deletes files itself, never kills a process.
+- **Safe by default:** never edits a committed file, never deletes your files, never kills a process.
 - **One native binary** for macOS, Linux and Windows (x64 and arm64).
 
 ## Install

@@ -11,7 +11,7 @@
 
 <p align="center">
   Single static binary · npm provenance · SHA-256 checksums · tested on Linux, macOS and Windows<br>
-  Never edits a committed file, never deletes files itself, never kills a process
+  Never edits a committed file, never deletes your files, never kills a process
 </p>
 
 <p align="center">
@@ -192,6 +192,15 @@ flowchart LR
     Go and Cargo are skipped because their caches are already shared.
 
     A skipped install also needs its output folder to still be there: `node_modules` (or `.pnp.cjs` for Yarn PnP), `.venv` for uv, `vendor` for Composer. For Poetry, Pipenv and Bundler only the lockfile counts, so after deleting their environment run `treenv up --reinstall`. `treenv up --reinstall` runs everything, and your own `install.commands` always run.
+
+    **`node_modules` is cloned when it can be.** From v0.3.0, for `npm ci`, Yarn classic and `bun install`, a new worktree gets a copy-on-write clone of the main checkout's `node_modules` (workspaces' too) instead of an install. All of this must hold:
+
+    - the filesystem can clone: APFS (macOS), Btrfs or XFS. On ext4, NTFS and Windows treenv installs as before;
+    - treenv installed the main checkout from the same lockfile, and nothing has installed there since. Run `treenv up --reinstall` in the main checkout once, and again after installing by hand;
+    - neither the project nor a workspace has a `preinstall`, `install`, `postinstall` or `prepare` script (also `prepublish`, `preprepare`, `postprepare`), which a clone would not run;
+    - every link in `node_modules` stays inside the worktree.
+
+    Native packages are built for the Node version the main checkout used. `treenv up --reinstall` in a worktree installs fresh instead.
 
 </details>
 
@@ -450,7 +459,7 @@ Docker Compose project and installed dependencies.
 | `treenv new --stdin-json` | The same, reading `{"name": "<branch>", "cwd": "<repo dir>"}` from stdin (`cwd` is optional). Progress goes to stderr and stdout carries only the path, so it can serve as Claude Code's `WorktreeCreate` hook. |
 | `treenv up [--reinstall] [path]` | Sets up the worktree containing `path` (default: the current folder). Safe to re-run: installs whose lockfile is unchanged are skipped unless `--reinstall`. |
 | `treenv down [path]` | Stops the worktree's Compose projects (`docker compose down`, without `-v`). Keeps volumes, slot and env files, and warns about ports still in use. |
-| `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove` (which also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database), and only if git succeeds deletes the worktree's volumes and frees its slot. A volume with a custom `name:` that doesn't include the worktree's project name is kept, since other worktrees may share it. A Compose project another worktree also uses keeps its containers and volumes. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes files itself; keeps the branch. |
+| `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove` (which also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database), and only if git succeeds deletes the worktree's volumes and frees its slot. A volume with a custom `name:` that doesn't include the worktree's project name is kept, since other worktrees may share it. A Compose project another worktree also uses keeps its containers and volumes. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes your files itself; keeps the branch. |
 | `treenv ls [--json]` | Lists this repo's worktrees: path, branch, `source` / `slot N` / `-`, ports, Compose projects. Each port is `live` or `down`; `PORT`, and `APP_`, `WEB_`, `API_`, `SERVER_`, `HTTP_`, `UI_`, `FRONTEND_`, `BACKEND_` or `VITE_PORT`, show as `http://localhost:<port>`. `--json` prints `[{path, branch, role, slot, ports, projects}]`, each port as `{port, live, file, key, url}` or `{port, live, project, service}`. The source worktree lists no ports. |
 | `treenv init` | Prints hook snippets for the tools it detects (`.claude/`, `.cursor/`, `.codex/`, `.config/wt.toml`, `.gtrconfig`), or for all of them. Writes nothing. |
 | `treenv --version` | Prints the version. |
@@ -674,7 +683,7 @@ Your worktrees are ordinary git worktrees and keep working. Remove them with `tr
 
 - **Zero config for the common case.** `.treenv.toml` covers the rest.
 - **Real installs, not symlinks.** Symlinked `node_modules` can break tools like Vite and pnpm, so each worktree gets its own.
-- **Never edits a committed file, never deletes files itself, never kills a process.** Removal only goes through `git worktree remove`.
+- **Never edits a committed file, never deletes your files, never kills a process.** Removal only goes through `git worktree remove`.
 - **One binary for macOS, Linux and Windows.**
 
 The full design is in [docs/superpowers/specs/2026-12-08-treenv-design.md](docs/superpowers/specs/2026-12-08-treenv-design.md).

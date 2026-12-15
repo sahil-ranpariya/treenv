@@ -98,8 +98,9 @@ var outputs = map[string][]string{
 // and failures are returned as warnings; later steps still run.
 //
 // state is a file recording the lockfile of each successful step ("" records nothing). Unless force
-// is set, a step is skipped when its lockfile and command are unchanged and its output still exists.
-func Run(root string, steps []Step, state string, force bool, out io.Writer) []string {
+// is set, a step is skipped when its lockfile and command are unchanged and its output still exists,
+// and node_modules may be cloned from seed instead of installed.
+func Run(root string, steps []Step, state string, force bool, seed Seed, out io.Writer) []string {
 	var warns []string
 	done := map[string]string{} // "<dir>: <command>" -> lockfile hash
 	if b, err := os.ReadFile(state); err == nil && json.Unmarshal(b, &done) != nil || done == nil {
@@ -152,12 +153,28 @@ func Run(root string, steps []Step, state string, force bool, out io.Writer) []s
 			save()
 		}
 		h := lockHash(root, s.Lock) // what this run installs, even if the file changes meanwhile
+		succeeded := func() {
+			done[key] = h
+			if marker, ok := cloneable[name]; ok {
+				done[key+stampSuffix] = stamp(filepath.Join(dir, "node_modules"), marker)
+			}
+			save()
+		}
+		if !force {
+			cloned, err := fromSeed(seed, root, s, name, h, out)
+			if err != nil {
+				warns = append(warns, fmt.Sprintf("cloning node_modules in %s failed: %v; installing instead", s.Dir, err))
+			}
+			if cloned {
+				succeeded()
+				continue
+			}
+		}
 		if err := cmd.Run(); err != nil {
 			warns = append(warns, fmt.Sprintf("%s in %s failed: %v", name, s.Dir, err))
 			save() // over a record a concurrent run wrote: the output folder may be partial now
 		} else if h != "" {
-			done[key] = h
-			save()
+			succeeded()
 		}
 	}
 	return warns

@@ -15,7 +15,19 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
+      # macOS temp folders are on APFS, so the clone tests must not skip there.
       - run: go test ./...
+        env:
+          TREENV_REQUIRE_CLONE: ${{ runner.os == 'macOS' && '1' || '' }}
+      # The runner's ext4 can't clone, so the clone tests run again on an XFS disk.
+      - name: clone tests on XFS (reflink)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q xfsprogs
+          truncate -s 1G "$RUNNER_TEMP/xfs.img"
+          mkfs.xfs -q -m reflink=1 "$RUNNER_TEMP/xfs.img"
+          sudo mkdir /mnt/xfs && sudo mount -o loop "$RUNNER_TEMP/xfs.img" /mnt/xfs && sudo chown "$USER" /mnt/xfs
+          TMPDIR=/mnt/xfs TREENV_REQUIRE_CLONE=1 go test -v -count=1 -run 'Clone|Tree|Seed' ./internal/clone ./internal/install ./internal/cli
       # npm launcher: exit codes and signal forwarding (POSIX only).
       - if: runner.os != 'Windows'
         run: node --test npm/test/launcher.test.js
