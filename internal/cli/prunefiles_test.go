@@ -56,17 +56,19 @@ func TestDisposableFiles(t *testing.T) {
 	wantBlockers(t, wt, src, "")
 
 	for _, rel := range []string{"data.db", "build/x", "out/x", ".cache/x", "data/vendor/x.csv", "target/x", "dist/x", "coverage",
-		"py/coverage/x", "web/p.egg-info/x", "src/p.egg-info/x", "web/node_modules.db", ":x/y", "notes/deep/a", "notes/b", ".venv/var/app-instance/app.sqlite"} {
+		"py/coverage/x", "web/p.egg-info/x", "src/p.egg-info/x", "web/node_modules.db", "notes/deep/a", "notes/b", ".venv/var/app-instance/app.sqlite"} {
 		testutil.Write(t, wt, rel, "precious\n")
 	}
 	testutil.Write(t, wt, "web/"+compose.OverrideFile, "mine\n")
 	testutil.Write(t, wt, "mine", "treenv, edited\n")
 	testutil.Write(t, wt, "sub/copy", "sane\n")
-	if runtime.GOOS == "windows" { // no ":" in file names
-		t.Skip("rest needs unix names")
+	want := []string{".cache/", ".venv/", "build/", "coverage", "data/vendor/", "data.db", "dist/", "mine",
+		"notes/", "out/", "py/coverage/", "src/", "sub/", "target/", "web/.treenv.compose.yaml", "web/node_modules.db", "web/p.egg-info/"}
+	if runtime.GOOS != "windows" { // which allows no ":" in names
+		testutil.Write(t, wt, ":x/y", "precious\n")
+		want = slices.Insert(want, 2, ":x/")
 	}
-	wantBlockers(t, wt, src, "", ".cache/", ".venv/", ":x/", "build/", "coverage", "data/vendor/", "data.db", "dist/", "mine",
-		"notes/", "out/", "py/coverage/", "src/", "sub/", "target/", "web/.treenv.compose.yaml", "web/node_modules.db", "web/p.egg-info/")
+	wantBlockers(t, wt, src, "", want...)
 }
 
 func TestDisposableSymlinks(t *testing.T) {
