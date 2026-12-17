@@ -28,6 +28,58 @@ func TestParsePorcelain(t *testing.T) {
 	}
 }
 
+func TestListLockedPrunable(t *testing.T) {
+	r := testutil.Repo(t)
+	home := filepath.Dir(r)
+	for _, b := range []string{"plain", "locked", "reason", "gone"} {
+		testutil.Git(t, r, "worktree", "add", "-b", b, filepath.Join(home, b))
+	}
+	testutil.Git(t, r, "worktree", "lock", filepath.Join(home, "locked"))
+	testutil.Git(t, r, "worktree", "lock", "--reason", "usb disk\nworktree /forged", filepath.Join(home, "reason"))
+	if err := os.RemoveAll(filepath.Join(home, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := List(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ws) != 5 {
+		t.Fatalf("got %d worktrees: %+v", len(ws), ws)
+	}
+	for _, w := range ws {
+		if want := w.Branch == "locked" || w.Branch == "reason"; w.Locked != want {
+			t.Errorf("%s: Locked = %v, want %v", w.Branch, w.Locked, want)
+		}
+		if want := w.Branch == "gone"; w.Prunable != want {
+			t.Errorf("%s: Prunable = %v, want %v", w.Branch, w.Prunable, want)
+		}
+	}
+}
+
+// Git hooks export these; with them set, git answers for that repository instead of dir's.
+func TestRunIgnoresRepoEnv(t *testing.T) {
+	r, other := testutil.Repo(t), testutil.Repo(t)
+	for k, v := range map[string]string{
+		"GIT_DIR":        filepath.Join(other, ".git"),
+		"GIT_WORK_TREE":  other,
+		"GIT_INDEX_FILE": filepath.Join(other, "no-index"),
+		"GIT_COMMON_DIR": filepath.Join(other, ".git"),
+	} {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv(k, v)
+			if top, err := Toplevel(r); err != nil || top != r {
+				t.Errorf("Toplevel = %q, %v; want %q", top, err, r)
+			}
+			if c, err := CommonDir(r); err != nil || c != filepath.Join(r, ".git") {
+				t.Errorf("CommonDir = %q, %v", c, err)
+			}
+			if dirty, err := Dirty(r); err != nil || dirty {
+				t.Errorf("Dirty = %v, %v; want clean", dirty, err)
+			}
+		})
+	}
+}
+
 func TestRepoNameAndHome(t *testing.T) {
 	for in, want := range map[string]string{
 		"/x/myapp/.git":  "myapp",

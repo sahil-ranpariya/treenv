@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -18,6 +19,8 @@ var ErrNoSource = errors.New("no non-bare worktree found")
 type Worktree struct {
 	Path, Branch   string // Branch is the short name (refs/heads/ stripped)
 	Bare, Detached bool
+	Locked         bool
+	Prunable       bool // git can no longer find its folder
 }
 
 // Run executes `git -C dir args...` and returns trimmed stdout; stderr is wrapped into the error.
@@ -28,12 +31,20 @@ func Run(dir string, args ...string) (string, error) {
 
 func run(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = slices.DeleteFunc(os.Environ(), pinsRepo)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.String(), nil
+}
+
+// pinsRepo matches the variables git sets for hooks. They override -C, so git would answer for that
+// repository instead of dir's.
+func pinsRepo(kv string) bool {
+	k, _, _ := strings.Cut(kv, "=")
+	return slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}, k)
 }
 
 // ParsePorcelain parses `git worktree list --porcelain` output.
@@ -44,7 +55,7 @@ func ParsePorcelain(out string) []Worktree {
 		switch key {
 		case "worktree":
 			ws = append(ws, Worktree{Path: filepath.FromSlash(val)}) // git prints slashes on Windows
-		case "branch", "bare", "detached":
+		case "branch", "bare", "detached", "locked", "prunable":
 			if len(ws) == 0 {
 				continue
 			}
@@ -56,6 +67,10 @@ func ParsePorcelain(out string) []Worktree {
 				w.Bare = true
 			case "detached":
 				w.Detached = true
+			case "locked":
+				w.Locked = true
+			case "prunable":
+				w.Prunable = true
 			}
 		}
 	}
