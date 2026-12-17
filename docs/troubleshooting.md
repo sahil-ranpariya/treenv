@@ -81,6 +81,7 @@ A worktree goes only if treenv can show that nothing is lost. Each `skip` line s
 | `no permission to delete what is in …` | Often a folder a container wrote as root. Take it back with `sudo chown -R "$USER" <folder>`. |
 | `you are in it`, `in use by process …`, `something is listening on its port …`, `treenv up is working on it` | Leave or stop it first. |
 | `its containers are running` | Run `treenv down <path>` first. |
+| `Compose project … was started in it` | Containers were started there under a name treenv doesn't manage, for example because `.env` is committed. Run the command it prints; it keeps the volumes. |
 | `can't check for running containers` | Start Docker. |
 | `shared Compose project …` | Another worktree uses the same containers and volumes. |
 | `locked` | Run `git worktree unlock <path>`. |

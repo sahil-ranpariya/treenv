@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -285,6 +286,24 @@ func judge(env Env, path string, claim *slots.Claim, final bool) verdict {
 		v.volumes = append(append(v.volumes, names...), anon...)
 		if err != nil || aerr != nil {
 			v.unlisted = append(v.unlisted, p.Name)
+		}
+	}
+	// Compose uses a name of its own where treenv couldn't set one (a committed .env) or with -p.
+	started, err := compose.StartedIn()
+	if err != nil && len(projects) > 0 {
+		return keep("can't check for running containers: %v", err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(started)) {
+		if slices.ContainsFunc(projects, func(p slots.Project) bool { return p.Name == name }) {
+			continue // judged above
+		}
+		if slices.ContainsFunc(started[name], func(dir string) bool {
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = real
+			}
+			return within(path, dir)
+		}) {
+			return keep("Compose project %s was started in it; run `docker compose -p %s down` first", name, name)
 		}
 	}
 	for _, d := range e.Ports {

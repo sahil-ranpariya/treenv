@@ -333,14 +333,19 @@ func Down(dir, project string) error {
 
 // docker runs a docker command and returns its output split on white space.
 func docker(args ...string) ([]string, error) {
+	out, err := dockerOut(args...)
+	return strings.Fields(out), err
+}
+
+func dockerOut(args ...string) (string, error) {
 	var stderr bytes.Buffer
 	cmd := exec.Command("docker", args...)
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("docker %s %s: %w: %s", args[0], args[1], err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("docker %s %s: %w: %s", args[0], args[1], err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.Fields(string(out)), nil
+	return string(out), nil
 }
 
 // ProjectVolumes lists the project's own volumes (see ownVolumes), found by Compose's project label.
@@ -378,6 +383,31 @@ func ProjectContainers(project string) (ids []string, running bool, err error) {
 		running = running || !slices.Contains([]string{"exited", "created", "dead"}, out[i+1])
 	}
 	return ids, running, nil
+}
+
+// StartedIn returns the folders Compose containers were started in, stopped ones included, by project.
+// Without a docker command there are none.
+func StartedIn() (dirs map[string][]string, err error) {
+	out, err := dockerOut("ps", "-a", "--filter", "label=com.docker.compose.project.working_dir", "--format",
+		`{{.Label "com.docker.compose.project"}}{{"\t"}}{{.Label "com.docker.compose.project.working_dir"}}`)
+	if errors.Is(err, exec.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	dirs = map[string][]string{}
+	for _, line := range strings.Split(strings.TrimRight(out, "\r\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		f := strings.SplitN(strings.TrimRight(line, "\r"), "\t", 2)
+		if len(f) != 2 {
+			return nil, fmt.Errorf("docker ps: unexpected output %q", line)
+		}
+		dirs[f[0]] = append(dirs[f[0]], f[1])
+	}
+	return dirs, nil
 }
 
 // AnonymousVolumes lists the unnamed volumes the containers use. Docker puts no project label on them,

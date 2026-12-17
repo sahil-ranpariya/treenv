@@ -263,6 +263,7 @@ func pruneDocker(t *testing.T, containers, extra string) (src, wt, sd, log strin
 	src, wt, sd, _ = rmFixture(t)
 	mergeWork(t, src, wt, "feat")
 	log = fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;;
+"ps -a --filter label=com.docker.compose.project.working_dir "*) printf "$ELSEWHERE";;
 "ps -a"*) [ -e "$0.down" ] || printf '`+containers+`';;
 *" down") : > "$0.down";;
 "container inspect"*) printf '`+strings.Repeat("ab", 32)+`\nnamed\n';;
@@ -300,6 +301,45 @@ func TestPruneDockerStates(t *testing.T) {
 		if strings.HasSuffix(c, " down") {
 			t.Errorf("a skipped worktree had its containers removed: %s", c)
 		}
+	}
+}
+
+// Compose uses another project name than treenv's when .env is committed, or with -p: the folder the
+// containers were started in still gives them away.
+func TestPruneSeesContainersUnderAnotherName(t *testing.T) {
+	src, wt, sd, _ := pruneDocker(t, "", "")
+	for _, dir := range []string{wt, filepath.Join(wt, "apps", "web")} {
+		t.Setenv("ELSEWHERE", "other\t"+dir+"\n")
+		wantSkip(t, src, wt, sd, "Compose project other was started in it; run `docker compose -p other down` first")
+	}
+	t.Setenv("ELSEWHERE", "garbage\n")
+	wantSkip(t, src, wt, sd, "can't check for running containers")
+	name := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME")
+	t.Setenv("ELSEWHERE", name+"\t"+wt+"\nx\t"+src+"\ny\t"+wt+"2\n")
+	if code, out, errs := runCmd(t, src, sd, "prune", "--yes"); code != 0 || !strings.Contains(out, "1 removed") {
+		t.Errorf("other folders' containers: exit %d:\n%s%s", code, out, errs)
+	}
+}
+
+func TestPruneCommittedEnvDocker(t *testing.T) {
+	if _, err := exec.Command("docker", "compose", "version").Output(); err != nil || runtime.GOOS != "linux" {
+		t.Skip("needs docker compose with Linux containers")
+	}
+	src := testutil.Repo(t)
+	testutil.Write(t, src, ".env", "X=1\n")
+	testutil.Write(t, src, "compose.yaml", "services:\n  web:\n    image: busybox:stable\n    command: [\"sleep\", \"600\"]\n    network_mode: none\n")
+	testutil.Commit(t, src, "compose")
+	wt := filepath.Join(filepath.Dir(src), "treenv-test-"+strconv.Itoa(os.Getpid()))
+	testutil.Git(t, src, "worktree", "add", "-b", "feat", wt)
+	sd := t.TempDir()
+	mustUp(t, wt, sd)
+	mergeWork(t, src, wt, "feat")
+	t.Cleanup(func() { exec.Command("docker", "compose", "-p", filepath.Base(wt), "down", "-t", "0").Run() })
+	dockerCompose(t, wt, "up", "-d")
+	wantSkip(t, src, wt, sd, "Compose project "+filepath.Base(wt)+" was started in it")
+	dockerCompose(t, wt, "down", "-t", "0")
+	if code, out, errs := runCmd(t, src, sd, "prune", "--yes"); code != 0 || !gone(t, wt) {
+		t.Errorf("after down: exit %d:\n%s%s", code, out, errs)
 	}
 }
 
