@@ -29,9 +29,12 @@ func Run(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-func run(dir string, args ...string) (string, error) {
+func run(dir string, args ...string) (string, error) { return runEnv(dir, nil, args...) }
+
+// runEnv is run with extra environment variables.
+func runEnv(dir string, env []string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = slices.DeleteFunc(os.Environ(), pinsRepo)
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), pinsRepo), env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
