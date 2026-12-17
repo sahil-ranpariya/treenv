@@ -101,6 +101,14 @@ func runUp(env Env, arg string, reinstall bool) error {
 		}
 	}
 
+	claim, err := slots.NewClaim(env.StateDir, target, "up")
+	if err != nil {
+		return err
+	}
+	defer claim.Release()
+	if !folderExists(target) || !folderExists(gitDir) { // a prune finished just before the claim
+		return fmt.Errorf("%s was removed while treenv was starting", target)
+	}
 	files := readWritten(env, gitDir)
 	defer files.save(env) // also when up fails half-way
 	// Copy first: `compose config` fails on a service env_file that is still missing here.
