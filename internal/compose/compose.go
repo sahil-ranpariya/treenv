@@ -5,6 +5,7 @@ package compose
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -328,24 +329,64 @@ func Down(dir, project string) error {
 	return nil
 }
 
-// RemoveProjectVolumes deletes the project's own volumes (see ownVolumes), found by Compose's project label.
-// It needs no compose file, so it works after the project's folder is gone.
-func RemoveProjectVolumes(project string) error {
+// docker runs a docker command and returns its output split on white space.
+func docker(args ...string) ([]string, error) {
 	var stderr bytes.Buffer
-	ls := exec.Command("docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project="+project)
-	ls.Stderr = &stderr
-	out, err := ls.Output()
+	cmd := exec.Command("docker", args...)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("docker volume ls: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("docker %s %s: %w: %s", args[0], args[1], err, strings.TrimSpace(stderr.String()))
 	}
-	ids := ownVolumes(project, strings.Fields(string(out)))
-	if len(ids) == 0 {
-		return nil
+	return strings.Fields(string(out)), nil
+}
+
+// ProjectVolumes lists the project's own volumes (see ownVolumes), found by Compose's project label.
+// It needs no compose file, so it works after the project's folder is gone.
+func ProjectVolumes(project string) ([]string, error) {
+	names, err := docker("volume", "ls", "-q", "--filter", "label=com.docker.compose.project="+project)
+	return ownVolumes(project, names), err
+}
+
+// RemoveProjectVolumes deletes the volumes ProjectVolumes lists.
+func RemoveProjectVolumes(project string) error {
+	names, err := ProjectVolumes(project)
+	if err != nil || len(names) == 0 {
+		return err
 	}
-	if out, err := exec.Command("docker", append([]string{"volume", "rm"}, ids...)...).CombinedOutput(); err != nil {
-		return fmt.Errorf("docker volume rm: %w: %s", err, strings.TrimSpace(string(out)))
+	_, err = docker(append([]string{"volume", "rm"}, names...)...)
+	return err
+}
+
+// ProjectContainers lists the project's containers, stopped ones included, and whether any may be
+// running. Without a docker command there are none.
+func ProjectContainers(project string) (ids []string, running bool, err error) {
+	out, err := docker("ps", "-a", "--filter", "label=com.docker.compose.project="+project, "--format", "{{.ID}} {{.State}}")
+	if errors.Is(err, exec.ErrNotFound) {
+		return nil, false, nil
 	}
-	return nil
+	if err != nil {
+		return nil, false, err
+	}
+	if len(out)%2 != 0 {
+		return nil, false, fmt.Errorf("docker ps: unexpected output %q", out)
+	}
+	for i := 0; i < len(out); i += 2 {
+		ids = append(ids, out[i])
+		running = running || !slices.Contains([]string{"exited", "created", "dead"}, out[i+1])
+	}
+	return ids, running, nil
+}
+
+// AnonymousVolumes lists the unnamed volumes the containers use. Docker puts no project label on them,
+// so nothing finds them once the containers are gone.
+func AnonymousVolumes(containers []string) ([]string, error) {
+	if len(containers) == 0 {
+		return nil, nil
+	}
+	names, err := docker(append([]string{"container", "inspect", "--format",
+		`{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}`}, containers...)...)
+	return slices.DeleteFunc(names, func(n string) bool { return !anonymousVolume.MatchString(n) }), err
 }
 
 var anonymousVolume = regexp.MustCompile(`^[0-9a-f]{64}$`)
