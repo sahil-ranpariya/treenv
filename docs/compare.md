@@ -15,7 +15,7 @@ For any worktree, however it was created, `treenv up` does these in one step:
 - **Docker Compose.** Gives each Compose folder its own project name and moves its host ports, so plain `docker compose up` works in every worktree at once, each with its own database volume. Without Docker, this step is skipped with a warning.
 - **Dependencies.** Runs the install for each lockfile it finds (npm, pnpm, yarn, bun, uv, poetry, pipenv, bundler, composer) and skips installs whose lockfile has not changed.
 - **Faster `node_modules`.** From v0.3.0, a new worktree can get a copy-on-write clone of the main checkout's `node_modules` instead of a fresh install. This works on APFS, Btrfs and XFS, for `npm ci`, Yarn classic and `bun install`, when the lockfile matches and no install scripts need to run. Everywhere else treenv installs as usual.
-- **Cleanup.** `treenv rm` stops the worktree's containers, deletes its volumes, removes the worktree and frees the slot.
+- **Cleanup.** `treenv rm` stops the worktree's containers, deletes its volumes, removes the worktree and frees the slot. From v0.4.0, `treenv prune` removes the worktrees whose branch is merged, but skips any that hold a file that may be the only copy, such as a local database, and keeps their volumes.
 - **One binary for macOS, Linux and Windows,** with no config needed for the common case.
 
 ## What treenv does not do

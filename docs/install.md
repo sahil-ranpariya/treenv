@@ -44,7 +44,7 @@ npm install -g treenv@latest    # npm
 
 ## Uninstall
 
-If you want a worktree's Docker volumes deleted too, run `treenv rm <branch>` while Docker is running, before you uninstall. Then:
+Run `treenv prune` first to list the merged worktrees you can clean up. If you want a worktree's Docker volumes deleted too, run `treenv rm <branch>` while Docker is running, before you uninstall. Then:
 
 ```sh
 brew uninstall treenv           # or: npm uninstall -g treenv

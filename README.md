@@ -383,6 +383,14 @@ Never delete the worktree folder yourself and never run `git worktree remove` di
 The branch itself is kept. Ask me whether to push it or delete it. Never kill processes.
 ```
 
+To clean up every merged worktree instead:
+
+```text
+Run `git fetch --prune`, then `treenv prune`, and show me what it would remove and what it skips.
+Only run `treenv prune --yes` after I agree. Don't work around a skipped worktree with `treenv rm`
+or --force. If it prints a `docker volume rm` command, ask me before running it: that deletes data.
+```
+
 </details>
 
 <details>
@@ -442,7 +450,7 @@ Docker Compose project and installed dependencies.
 - A worktree created another way: run `treenv up` inside it before starting anything.
 - Overview of worktrees, slots, ports and what is live: `treenv ls` (`--json` to parse it).
 - Remove a worktree's containers but keep its volumes: `treenv down`.
-- Remove a finished worktree: `treenv rm <branch>`. Never delete worktree folders by hand and
+- Remove a finished worktree: `treenv rm <branch>`, or `treenv prune` to list all merged ones. Never delete worktree folders by hand and
   never add --force without asking.
 - Never hard-code ports; read them from the env files. Prefix Redis keys and queue names with `TREENV_NAME`. Don't edit the `# >>> treenv` block or
   `.treenv.compose.yaml`: treenv regenerates them.
@@ -460,12 +468,35 @@ Docker Compose project and installed dependencies.
 | `treenv up [--reinstall] [path]` | Sets up the worktree containing `path` (default: the current folder). Safe to re-run: installs whose lockfile is unchanged are skipped unless `--reinstall`. |
 | `treenv down [path]` | Stops the worktree's Compose projects (`docker compose down`, without `-v`). Keeps volumes, slot and env files, and warns about ports still in use. |
 | `treenv rm [--force] <branch\|path>` | Stops containers, runs `git worktree remove` (which also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database), and only if git succeeds deletes the worktree's volumes and frees its slot. A volume with a custom `name:` that doesn't include the worktree's project name is kept, since other worktrees may share it. A Compose project another worktree also uses keeps its containers and volumes. Refuses the source worktree, and refuses uncommitted or untracked changes unless `--force`. Never deletes your files itself; keeps the branch. |
+| `treenv prune [--yes]` | Lists the worktrees set up by treenv whose branch is merged and that hold nothing you could lose, and why each other one stays. Changes nothing until you add `--yes`. Keeps branches and volumes. See [Clean up merged worktrees](#clean-up-merged-worktrees). |
 | `treenv ls [--json]` | Lists this repo's worktrees: path, branch, `source` / `slot N` / `-`, ports, Compose projects. Each port is `live` or `down`; `PORT`, and `APP_`, `WEB_`, `API_`, `SERVER_`, `HTTP_`, `UI_`, `FRONTEND_`, `BACKEND_` or `VITE_PORT`, show as `http://localhost:<port>`. `--json` prints `[{path, branch, role, slot, ports, projects}]`, each port as `{port, live, file, key, url}` or `{port, live, project, service}`. The source worktree lists no ports. |
 | `treenv init` | Prints hook snippets for the tools it detects (`.claude/`, `.cursor/`, `.codex/`, `.config/wt.toml`, `.gtrconfig`), or for all of them. Writes nothing. |
 | `treenv --version` | Prints the version. |
 | `treenv --help` | Lists the commands. `treenv <command> --help` shows one command's usage. |
 
 Exit codes: `0` success, `1` error, `2` wrong usage. Errors and warnings start with `treenv:` on stderr.
+
+## Clean up merged worktrees
+
+```console
+$ git fetch --prune
+$ treenv prune
+remove /home/you/app.treenv/login login merged by squash or rebase
+  keeps volumes: app-login-ab12cd_db
+skip /home/you/app.treenv/search search files that may be the only copy
+  data.db
+run `treenv prune --yes` to do it
+```
+
+`git worktree remove` deletes ignored files without a word, and that can be the only copy of a local database. `treenv prune` looks at every file first, and skips a worktree unless it can show that nothing is lost:
+
+- **Its branch is merged** into the default branch, here or on `origin`: by merge commit, fast-forward, squash or rebase (the last two need git 2.43). It never fetches, so run `git fetch --prune` first. In a `git clone --bare` layout, set `remote.origin.fetch` to `+refs/heads/*:refs/remotes/origin/*`, or merges on the server are never seen.
+- **Its files can be made again:** dependency and cache folders, files treenv wrote that you haven't changed, and copies of what your main checkout has.
+- **Nobody is using it:** no running containers, no app on its ports and, on Linux, no process working in it.
+
+With `--yes` it checks everything again and then removes the worktree. It also removes its stopped containers, with anything they wrote outside a volume, as `treenv down` does. It never deletes a branch or a volume; it prints the `docker volume rm` command instead. There is no option to skip a check: to remove a worktree it won't, use `treenv rm`.
+
+[What each skip reason means](https://sahil-ranpariya.github.io/treenv/troubleshooting/#treenv-prune-skips-a-worktree).
 
 ## Which ports treenv owns
 
@@ -611,6 +642,13 @@ Git refuses locked worktrees and worktrees with initialized submodules. treenv t
 </details>
 
 <details>
+<summary><code>treenv prune</code> skips a worktree you want gone</summary>
+
+Each `skip` line gives the reason; [this table](https://sahil-ranpariya.github.io/treenv/troubleshooting/#treenv-prune-skips-a-worktree) says what to do about each. Worktrees set up before v0.4.0 are mostly skipped, because nothing recorded which files treenv wrote in them. To remove one anyway, use `treenv rm`.
+
+</details>
+
+<details>
 <summary><code>treenv: no free slot (max 500)</code></summary>
 
 Remove worktrees you no longer need with `treenv rm`. Slots of worktree folders that were deleted are freed automatically on the next `up`.
@@ -677,7 +715,7 @@ Found a vulnerability? Report it privately through [GitHub's security advisories
 brew uninstall treenv          # or: npm uninstall -g treenv
 ```
 
-Your worktrees are ordinary git worktrees and keep working. Remove them with `treenv rm <branch>` *before* uninstalling if you want their Docker volumes deleted too, with Docker running: if Compose isn't available, `rm` still removes the worktree and frees its slot but can't stop containers or delete volumes. List what's left with `docker volume ls --filter label=com.docker.compose.project` (names start with the project name) and remove leftovers by hand. You can delete the slot registry folder listed in [Where things live](#where-things-live) afterwards.
+Your worktrees are ordinary git worktrees and keep working. Run `treenv prune` to clean up the merged ones first. Remove the others with `treenv rm <branch>` *before* uninstalling if you want their Docker volumes deleted too, with Docker running: if Compose isn't available, `rm` still removes the worktree and frees its slot but can't stop containers or delete volumes. List what's left with `docker volume ls --filter label=com.docker.compose.project` (names start with the project name) and remove leftovers by hand. You can delete the slot registry folder listed in [Where things live](#where-things-live) afterwards.
 
 ## Design principles
 
