@@ -396,7 +396,7 @@ func TestPruneInactiveProfileDocker(t *testing.T) {
 	name := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME")
 	t.Cleanup(func() { exec.Command("docker", "compose", "-p", name, "down", "-t", "0").Run() })
 	dockerCompose(t, wt, "--profile", "debug", "up", "-d")
-	dockerCompose(t, wt, "--profile", "debug", "wait", "debug")
+	dockerCompose(t, wt, "--profile", "debug", "stop") // not wait, which fails once it has exited
 	mergeWork(t, src, wt, "feat")
 	if code, out, errs := runCmd(t, src, sd, "prune", "--yes"); code != 0 || !gone(t, wt) {
 		t.Errorf("exit %d:\n%s%s", code, out, errs)
@@ -520,7 +520,7 @@ func TestPruneVolumesDocker(t *testing.T) {
 		exec.Command("docker", "volume", "rm", shared, name+"_data").Run()
 	})
 	dockerCompose(t, wt, "up", "-d")
-	dockerCompose(t, wt, "wait", "web")
+	dockerCompose(t, wt, "stop") // not wait, which fails once it has exited
 	mergeWork(t, src, wt, "feat")
 
 	code, out, errs := runCmd(t, src, sd, "prune", "--yes")
