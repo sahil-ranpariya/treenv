@@ -15,7 +15,7 @@ import (
 // writeWorktreeVars names the worktree to services outside Compose (Redis keys, queues): TREENV_SLOT and
 // TREENV_NAME in the root .env, or in .env.local when .env is committed. A missing .env is not created:
 // setup scripts often copy .env.example only when there is none.
-func writeWorktreeVars(env Env, target string, tracked []string, cfg config.Config, slot int, name string) error {
+func writeWorktreeVars(env Env, files *written, target string, tracked []string, cfg config.Config, slot int, name string) error {
 	vars := slices.DeleteFunc([][2]string{{"TREENV_SLOT", strconv.Itoa(slot)}, {"TREENV_NAME", name}},
 		func(v [2]string) bool { return slices.Contains(cfg.Ports.SkipKeys, v[0]) })
 	rel := ".env"
@@ -52,7 +52,7 @@ func writeWorktreeVars(env Env, target string, tracked []string, cfg config.Conf
 	for _, v := range vars {
 		f.Set(v[0], v[1])
 	}
-	err = writeChanged(target, rel, f.Bytes())
+	err = writeChanged(files, target, rel, f.Bytes())
 	// Two optional variables are no reason to fail `up`: a file git would show, or a read-only .env.
 	if errors.Is(err, errVisible) || errors.Is(err, fs.ErrPermission) {
 		warnf(env, "%v; TREENV_SLOT and TREENV_NAME not written", err)

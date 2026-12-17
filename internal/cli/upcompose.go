@@ -163,7 +163,7 @@ func downStale(env Env, stale map[int]*slots.Entry, available func() bool, inUse
 
 // isolateCompose writes each project's port override and the COMPOSE_* keys of its folder's .env.
 // It returns the shifted ports and their "<project> <service> <port>" display lines.
-func isolateCompose(env Env, src, target string, projects []slots.Project, published [][]compose.Port, slot int) (shifted []int, display []string, err error) {
+func isolateCompose(env Env, wrote *written, src, target string, projects []slots.Project, published [][]compose.Port, slot int) (shifted []int, display []string, err error) {
 	for i, ps := range published {
 		p := projects[i]
 		envRel := path.Join(p.Dir, ".env")
@@ -203,7 +203,7 @@ func isolateCompose(env Env, src, target string, projects []slots.Project, publi
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", p.Dir, err)
 		}
-		if err := writeChanged(target, path.Join(p.Dir, compose.OverrideFile), override); err != nil {
+		if err := writeChanged(wrote, target, path.Join(p.Dir, compose.OverrideFile), override); err != nil {
 			return nil, nil, err
 		}
 
@@ -218,7 +218,7 @@ func isolateCompose(env Env, src, target string, projects []slots.Project, publi
 			join = compose.PathSeparator()
 		}
 		f.Set("COMPOSE_FILE", strings.Join(append(list, compose.OverrideFile), join))
-		if err := writeChanged(target, envRel, f.Bytes()); err != nil {
+		if err := writeChanged(wrote, target, envRel, f.Bytes()); err != nil {
 			return nil, nil, err
 		}
 

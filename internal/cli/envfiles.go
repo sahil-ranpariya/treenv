@@ -65,13 +65,13 @@ func readOptional(p string) ([]byte, error) {
 }
 
 // copyEnvFiles copies the source's ignored env files that are missing in target, hiding new ones from git.
-func copyEnvFiles(env Env, src, target string) error {
+func copyEnvFiles(env Env, files *written, src, target string) error {
 	rels, err := envCandidates(src, ignoredArgs...)
 	if err != nil {
 		return err
 	}
 	for _, rel := range rels {
-		if err := copyMissing(env, src, target, rel, maxEnvFile); err != nil {
+		if err := copyMissing(env, files, src, target, rel, maxEnvFile); err != nil {
 			return err
 		}
 	}
@@ -79,7 +79,7 @@ func copyEnvFiles(env Env, src, target string) error {
 }
 
 // copyMissing copies src's rel to target unless something is already there, hiding it from git.
-func copyMissing(env Env, src, target, rel string, max int64) error {
+func copyMissing(env Env, files *written, src, target, rel string, max int64) error {
 	dst := filepath.Join(target, filepath.FromSlash(rel))
 	if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -107,7 +107,11 @@ func copyMissing(env Env, src, target, rel string, max int64) error {
 		return err
 	}
 	// Mode is the source's permission bits minus umask, like cp.
-	return os.WriteFile(dst, data, fi.Mode().Perm())
+	if err := os.WriteFile(dst, data, fi.Mode().Perm()); err != nil {
+		return err
+	}
+	files.created(rel, data)
+	return nil
 }
 
 // errVisible: a file treenv would create stays visible to git, so `git add -A` would commit it.
@@ -164,7 +168,7 @@ func outsideTarget(target, rel string) bool {
 
 // writeChanged writes data to rel under target unless it already holds it. It refuses tracked
 // files and paths outside target, and hides a file it creates from git.
-func writeChanged(target, rel string, data []byte) error {
+func writeChanged(files *written, target, rel string, data []byte) error {
 	if outsideTarget(target, rel) {
 		return fmt.Errorf("refusing to write %s: it is outside the worktree", rel)
 	}
@@ -173,20 +177,28 @@ func writeChanged(target, rel string, data []byte) error {
 	if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
 		return fmt.Errorf("refusing to write %s: not a regular file", rel)
 	}
-	old, err := safefile.Read(p, maxEnvFile)
+	old, rerr := safefile.Read(p, maxEnvFile)
 	switch {
-	case err == nil && bytes.Equal(old, data):
+	case rerr == nil && bytes.Equal(old, data):
 		return nil
 	case git.IsTracked(target, rel):
 		return fmt.Errorf("refusing to write %s: it is tracked", rel)
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(rerr, fs.ErrNotExist):
 		if err := excludeIfVisible(target, rel); err != nil {
 			return err
 		}
-	case err != nil:
+	case rerr != nil:
+		return rerr
+	}
+	if err := os.WriteFile(p, data, 0o644); err != nil {
 		return err
 	}
-	return os.WriteFile(p, data, 0o644)
+	if rerr != nil {
+		files.created(rel, data)
+	} else {
+		files.replaced(rel, old, data)
+	}
+	return nil
 }
 
 // envPlan computes the env file contents for slot. writes maps slash-form paths (relative to

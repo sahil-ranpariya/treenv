@@ -22,7 +22,7 @@ var dependencyDirs = []string{"node_modules", ".venv", "vendor"}
 
 // copyIncluded copies the source's gitignored files that its .worktreeinclude names and target lacks.
 // Only the main checkout's list is read: a branch must not widen what gets copied.
-func copyIncluded(env Env, src, target string) error {
+func copyIncluded(env Env, files *written, src, target string) error {
 	list, err := readOptional(filepath.Join(src, includeFile))
 	if err != nil || list == nil {
 		return err
@@ -66,7 +66,7 @@ func copyIncluded(env Env, src, target string) error {
 		case fi.Size() > maxIncluded:
 			warnf(env, "%s is larger than %d MiB; not copying it", rel, maxIncluded>>20)
 		default:
-			err := copyMissing(env, src, target, rel, maxIncluded)
+			err := copyMissing(env, files, src, target, rel, maxIncluded)
 			if errors.Is(err, fs.ErrPermission) {
 				warnf(env, "%v; not copying it", err)
 			} else if err != nil {
