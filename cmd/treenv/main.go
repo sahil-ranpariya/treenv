@@ -12,6 +12,7 @@
 //	treenv up [--reinstall] [path]       set up an existing worktree
 //	treenv down [path]                   stop its containers and keep its data
 //	treenv rm [--force] <branch|path>    remove a worktree and its Compose volumes
+//	treenv prune [--yes]                 list merged worktrees, or remove them with --yes
 //	treenv ls [--json]                   list worktrees, slots and ports
 //	treenv init                          print hook snippets for your tools
 //

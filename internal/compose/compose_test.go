@@ -283,3 +283,54 @@ func TestDownWithoutFolderIgnoresCwdAndComposeFile(t *testing.T) {
 		t.Errorf("docker saw %q, want no COMPOSE_FILE and an empty folder", got)
 	}
 }
+
+// fakeDocker puts a sh `docker` running body first on PATH.
+func fakeDocker(t *testing.T, body string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestProjectContainers(t *testing.T) {
+	for _, tc := range []struct {
+		body    string
+		ids     []string
+		running bool
+		fails   bool
+	}{
+		{"", nil, false, false},
+		{"printf 'a exited\\nb created\\nc dead\\n'", []string{"a", "b", "c"}, false, false},
+		{"printf 'a exited\\nb running\\n'", []string{"a", "b"}, true, false},
+		{"echo a paused", []string{"a"}, true, false},
+		{"echo a something-new", []string{"a"}, true, false}, // unknown: treated as running
+		{"echo a", nil, false, true},
+		{"exit 1", nil, false, true},
+	} {
+		fakeDocker(t, tc.body)
+		ids, running, err := ProjectContainers("p")
+		if !reflect.DeepEqual(ids, tc.ids) || running != tc.running || (err != nil) != tc.fails {
+			t.Errorf("%q: %v, %v, %v", tc.body, ids, running, err)
+		}
+	}
+	t.Setenv("PATH", t.TempDir())
+	if ids, running, err := ProjectContainers("p"); ids != nil || running || err != nil {
+		t.Errorf("no docker command: %v, %v, %v", ids, running, err)
+	}
+}
+
+func TestAnonymousVolumes(t *testing.T) {
+	anon := strings.Repeat("a1", 32)
+	fakeDocker(t, "printf 'p_db\\n"+anon+"\\n\\n'")
+	if got, err := AnonymousVolumes([]string{"c"}); err != nil || !reflect.DeepEqual(got, []string{anon}) {
+		t.Errorf("got %v, %v", got, err)
+	}
+	if got, err := AnonymousVolumes(nil); got != nil || err != nil {
+		t.Errorf("no containers: %v, %v", got, err)
+	}
+}

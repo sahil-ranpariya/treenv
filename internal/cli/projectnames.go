@@ -34,12 +34,15 @@ func readNames(gitDir string) ([]slots.Project, bool, error) {
 	return ps, true, err
 }
 
-func writeNames(gitDir string, ps []slots.Project) error {
-	b, err := json.Marshal(ps)
+func writeNames(gitDir string, ps []slots.Project) error { return writeJSON(gitDir, namesFile, ps) }
+
+// writeJSON replaces gitDir's file name with v in one step, so a reader never sees half of it.
+func writeJSON(gitDir, name string, v any) error {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(gitDir, namesFile+".*.tmp")
+	tmp, err := os.CreateTemp(gitDir, name+".*.tmp")
 	if err != nil {
 		return err
 	}
@@ -48,7 +51,7 @@ func writeNames(gitDir string, ps []slots.Project) error {
 		werr = cerr
 	}
 	if werr == nil {
-		werr = os.Rename(tmp.Name(), filepath.Join(gitDir, namesFile))
+		werr = os.Rename(tmp.Name(), filepath.Join(gitDir, name))
 	}
 	if werr != nil {
 		os.Remove(tmp.Name())

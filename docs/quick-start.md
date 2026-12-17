@@ -42,9 +42,12 @@ Your app has to read the port from the env file. A port written into the source 
 treenv ls                     # every worktree with its slot and ports
 treenv down                   # remove this worktree's containers, keep its volumes
 treenv rm feature/login       # remove the worktree
+treenv prune                  # list the merged worktrees; add --yes to remove them
 ```
 
 `treenv rm` stops the containers, removes the worktree with `git worktree remove`, deletes its Compose volumes (with Docker running) and frees its slot. That also deletes the worktree's ignored files, such as an edited `.env` or a local SQLite database. It keeps the branch, and it refuses your main checkout or a worktree with uncommitted changes. A Compose project another worktree also uses keeps its containers and volumes.
+
+`treenv prune` (from v0.4.0) is for cleaning up many at once. It removes only worktrees whose branch is merged and that hold no file that may be the only copy, and it keeps their volumes. Run `git fetch --prune` first. If it skips one, [the reason says why](troubleshooting.md#treenv-prune-skips-a-worktree).
 
 ## Already have a worktree?
 

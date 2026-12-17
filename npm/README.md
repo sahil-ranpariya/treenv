@@ -106,6 +106,7 @@ Already have a worktree, or another tool made it? Run **`treenv up`** inside it.
 | `treenv up [--reinstall] [path]` | Sets up an existing worktree, however it was created. `--reinstall` installs even if the lockfile is unchanged. |
 | `treenv down [path]` | Stops the worktree's Compose containers. Keeps its volumes, slot and env files. |
 | `treenv rm [--force] <branch\|path>` | Stops containers, removes the worktree, deletes its volumes, frees its slot. `--force` removes it even with uncommitted changes. |
+| `treenv prune [--yes]` | Lists worktrees whose branch is merged and that hold nothing you could lose; `--yes` removes them. Keeps branches and volumes. |
 | `treenv ls [--json]` | Lists this repo's worktrees with their slots, URLs and ports (`live` or `down`) and Compose projects. |
 | `treenv init` | Prints the hook config for the tools it finds in your repo. Writes nothing. |
 

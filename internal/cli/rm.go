@@ -76,7 +76,12 @@ func runRm(env Env, arg string, force bool) error {
 			return fmt.Errorf("%s has uncommitted changes; use --force to remove anyway", target)
 		}
 	}
+	return removeWorktree(env, src.Path, target, force, nil)
+}
 
+// removeWorktree stops target's containers, has git remove it, deletes its volumes and frees its slot.
+// prune passes recheck: it runs last before git does, its error stops the removal, and the volumes are kept.
+func removeWorktree(env Env, src, target string, force bool, recheck func() error) error {
 	reg, err := slots.Read(env.StateDir)
 	if err != nil {
 		return err
@@ -88,14 +93,28 @@ func runRm(env Env, arg string, force bool) error {
 		if mine, err = ownProjects(env, reg, target, e.Projects); err != nil {
 			return err
 		}
-		composeDown(env, target, &slots.Entry{Projects: mine}) // volumes stay until git has removed the worktree
+		if recheck == nil {
+			composeDown(env, target, &slots.Entry{Projects: mine}) // volumes stay until git has removed the worktree
+		} else if compose.Available() {
+			// By name alone: with the compose file, down leaves the containers of inactive profiles.
+			for _, p := range mine {
+				if err := compose.Down("", p.Name); err != nil {
+					warnf(env, "%v", err)
+				}
+			}
+		}
 		warnEntryPorts(env, e)
 	}
+	if recheck != nil {
+		if err := recheck(); err != nil {
+			return err
+		}
+	}
 	// git may refuse (locked worktree, submodules): then the volumes and the slot are kept.
-	if err := git.RemoveWorktree(src.Path, target, force); err != nil {
+	if err := git.RemoveWorktree(src, target, force); err != nil {
 		return err
 	}
-	if len(mine) > 0 && compose.Available() {
+	if recheck == nil && len(mine) > 0 && compose.Available() {
 		for _, p := range mine {
 			if err := compose.RemoveProjectVolumes(p.Name); err != nil {
 				warnf(env, "%v", err)

@@ -101,13 +101,25 @@ func runUp(env Env, arg string, reinstall bool) error {
 		}
 	}
 
+	claim, err := slots.NewClaim(env.StateDir, target, "up")
+	if err != nil {
+		return err
+	}
+	defer claim.Release()
+	if !folderExists(target) || !folderExists(gitDir) { // a prune finished just before the claim
+		return fmt.Errorf("%s was removed while treenv was starting", target)
+	}
+	files := readWritten(env, gitDir)
+	defer files.save() // also when up fails half-way
 	// Copy first: `compose config` fails on a service env_file that is still missing here.
-	if err := copyEnvFiles(env, src.Path, target); err != nil {
+	if err := copyEnvFiles(env, files, src.Path, target); err != nil {
 		return err
 	}
-	if err := copyIncluded(env, src.Path, target); err != nil {
+	files.save()
+	if err := copyIncluded(env, files, src.Path, target); err != nil {
 		return err
 	}
+	files.save()
 
 	projects := composeProjects(tracked, common, target, worktreeSlug(wt))
 	// A folder not checked out here (sparse cone) keeps its registry entry, so down and rm still find its
@@ -194,14 +206,14 @@ func runUp(env Env, arg string, reinstall bool) error {
 		return err
 	}
 	for _, rel := range sortedKeys(writes) {
-		if err := writeChanged(target, rel, writes[rel]); err != nil {
+		if err := writeChanged(files, target, rel, writes[rel]); err != nil {
 			return err
 		}
 	}
 	for _, w := range warnings {
 		warnf(env, "%s", w)
 	}
-	composeShifted, composeDisplay, err := isolateCompose(env, src.Path, target, checkedOut(), published, slot)
+	composeShifted, composeDisplay, err := isolateCompose(env, files, src.Path, target, checkedOut(), published, slot)
 	if err != nil {
 		return err
 	}
@@ -221,7 +233,7 @@ func runUp(env Env, arg string, reinstall bool) error {
 	case wt.Branch == "": // detached folders often share a name (<id>/<repo>): the slot tells them apart
 		name = fmt.Sprintf("%s-%d", name, slot)
 	}
-	if err := writeWorktreeVars(env, target, tracked, cfg, slot, name); err != nil {
+	if err := writeWorktreeVars(env, files, target, tracked, cfg, slot, name); err != nil {
 		return err
 	}
 
