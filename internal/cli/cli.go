@@ -18,7 +18,7 @@ type Env struct {
 	Stderr   io.Writer
 }
 
-const usage = "usage: treenv <new|up|down|rm|ls|init> [args]\n"
+const usage = "usage: treenv <new|up|down|rm|prune|ls|init> [args]\n"
 
 // help is the command list, matching the usage block in cmd/treenv's package comment.
 const help = `usage: treenv <command> [args]
@@ -27,6 +27,7 @@ const help = `usage: treenv <command> [args]
   treenv up [--reinstall] [path]       set up an existing worktree
   treenv down [path]                   stop its containers and keep its data
   treenv rm [--force] <branch|path>    remove a worktree and its Compose volumes
+  treenv prune [--yes]                 list merged worktrees, or remove them with --yes
   treenv ls [--json]                   list worktrees, slots and ports
   treenv init                          print hook snippets for your tools
   treenv --version                     print the version
@@ -55,6 +56,8 @@ func Run(env Env, args []string) int {
 		return down(env, args[1:])
 	case "rm":
 		return rm(env, args[1:])
+	case "prune":
+		return prune(env, args[1:])
 	case "ls":
 		return ls(env, args[1:])
 	case "init":

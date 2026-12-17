@@ -3,7 +3,9 @@ package slots
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,11 +24,18 @@ type Claim struct {
 	release              func()
 }
 
+func claimOn(stateDir, path, kind string) *Claim {
+	h := sha256.Sum256([]byte(path))
+	return &Claim{dir: filepath.Join(stateDir, "busy"), key: hex.EncodeToString(h[:8]), kind: kind}
+}
+
+// Busy returns what holds the worktree at path, "up" or "prune", or "". It changes nothing.
+func Busy(stateDir, path string) (string, error) { return claimOn(stateDir, path, "prune").conflict() }
+
 // NewClaim claims the worktree at path for kind, "up" or "prune". Ups don't exclude each other; a prune
 // excludes everyone.
 func NewClaim(stateDir, path, kind string) (*Claim, error) {
-	h := sha256.Sum256([]byte(path))
-	c := &Claim{dir: filepath.Join(stateDir, "busy"), key: hex.EncodeToString(h[:8]), kind: kind}
+	c := claimOn(stateDir, path, kind)
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -35,6 +44,13 @@ func NewClaim(stateDir, path, kind string) (*Claim, error) {
 		return nil, err
 	}
 	defer unlock()
+	if es, err := os.ReadDir(c.dir); err == nil {
+		for _, e := range es {
+			if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > 24*time.Hour {
+				os.Remove(filepath.Join(c.dir, e.Name())) // left by a killed treenv
+			}
+		}
+	}
 	if by, err := c.conflict(); err != nil {
 		return nil, err
 	} else if by != "" {
@@ -85,16 +101,14 @@ func fresh(file string) bool {
 // conflict returns the kind of another fresh claim that excludes c, or "".
 func (c *Claim) conflict() (string, error) {
 	es, err := os.ReadDir(c.dir)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
 		return "", err
 	}
 	for _, e := range es {
 		file := filepath.Join(c.dir, e.Name())
 		if file == c.file {
-			continue
-		}
-		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > 24*time.Hour {
-			os.Remove(file) // left by a killed treenv
 			continue
 		}
 		key, rest, _ := strings.Cut(e.Name(), ".")
