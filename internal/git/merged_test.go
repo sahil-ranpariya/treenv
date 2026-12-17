@@ -125,6 +125,16 @@ func TestMerged(t *testing.T) {
 			testutil.Git(t, r, "config", "branch.feat.merge", "refs/heads/feat")
 		}, false, "not merged (upstream deleted; check whether it was merged)"},
 
+		{"rebased, then merged by merge commit", func(t *testing.T, r, wt string) {
+			commitFile(t, r, "b", "b\n")
+			testutil.Git(t, wt, "rebase", "main")
+			testutil.Git(t, r, "merge", "--no-ff", "feat")
+		}, true, "merged"},
+		{"rebased, then fast-forwarded", func(t *testing.T, r, wt string) {
+			commitFile(t, r, "b", "b\n")
+			testutil.Git(t, wt, "rebase", "main")
+			testutil.Git(t, r, "merge", "--ff-only", "feat")
+		}, true, "merged"},
 		{"own commit dropped by reset", func(t *testing.T, r, wt string) { testutil.Git(t, wt, "reset", "--hard", "main") }, false, "no commits of its own (or its reflog expired)"},
 		{"expired reflog", func(t *testing.T, r, wt string) {
 			testutil.Git(t, r, "merge", "feat")

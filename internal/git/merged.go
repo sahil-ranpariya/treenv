@@ -79,11 +79,12 @@ func isAncestor(dir, a, b string) (bool, error) {
 	return err == nil, err
 }
 
-// reflog returns the commits in ref's reflog, newest first, and those of them that were made there.
-func reflog(dir, ref string) (all, made []string, err error) {
+// reflog returns the commits in ref's reflog, newest first, those of them that were made there, and those
+// that a rebase finished on.
+func reflog(dir, ref string) (all, made, rebased []string, err error) {
 	out, err := Run(dir, "--no-replace-objects", "log", "-g", "--no-show-signature", "--format=%H %gs", ref, "--")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, line := range strings.Split(out, "\n") {
 		hash, msg, _ := strings.Cut(line, " ")
@@ -91,14 +92,21 @@ func reflog(dir, ref string) (all, made []string, err error) {
 		if slices.ContainsFunc([]string{"commit", "cherry-pick", "revert", "am:"}, func(p string) bool { return strings.HasPrefix(msg, p) }) {
 			made = append(made, hash)
 		}
+		if strings.HasPrefix(msg, "rebase (finish)") || strings.HasPrefix(msg, "pull --rebase (finish)") {
+			rebased = append(rebased, hash)
+		}
 	}
-	return all, made, nil
+	return all, made, rebased, nil
 }
 
-// hasOwnCommit reports whether ref's reflog records a commit made on it that it still contains.
+// hasOwnCommit reports whether ref's reflog records a commit made on it that it still contains, or, after
+// a rebase has replaced it, the rebased result. A rebase alone proves nothing: an empty branch rebases too.
 func hasOwnCommit(dir, ref string) (bool, error) {
-	_, made, err := reflog(dir, ref)
-	for _, hash := range made {
+	_, made, rebased, err := reflog(dir, ref)
+	if len(made) == 0 {
+		return false, err
+	}
+	for _, hash := range append(made, rebased...) {
 		if own, err := isAncestor(dir, hash, ref); own || err != nil {
 			return own, err
 		}
