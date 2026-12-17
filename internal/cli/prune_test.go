@@ -343,9 +343,64 @@ func TestPruneCommittedEnvDocker(t *testing.T) {
 	}
 }
 
+// The unnamed volume can't be found again once its container is gone, so the skip must name it.
 func TestPruneContainerLeftAfterDown(t *testing.T) {
 	src, wt, sd, _ := pruneDocker(t, `c1 exited\n`, `rm -f "$0.down"`)
-	wantSkip(t, src, wt, sd, "its containers couldn't be removed")
+	wantSkip(t, src, wt, sd, "its containers couldn't be removed\n  unnamed volumes of its stopped containers, kept: "+strings.Repeat("ab", 32)+"\n")
+}
+
+func TestPruneNamesUnnamedVolumesWhenGitRefuses(t *testing.T) {
+	src, _, sd, _ := pruneDocker(t, `c1 exited\n`, "")
+	fakeGit(t, src, "exit 1")
+	if code, out, _ := runCmd(t, src, sd, "prune", "--yes"); code != 1 || !strings.Contains(out, "kept: "+strings.Repeat("ab", 32)+"\n") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+// A file treenv copied can outlive the original: then the worktree's is the last one.
+func TestPruneKeepsLastCopyOfIncludedFile(t *testing.T) {
+	src, wt, _ := setupRepo(t)
+	sd := t.TempDir()
+	testutil.Write(t, src, ".git/info/exclude", "data.db\n")
+	testutil.Write(t, src, ".worktreeinclude", "data.db\n")
+	testutil.Commit(t, src, "include")
+	testutil.Write(t, src, "data.db", "old data\n")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	mustUp(t, wt, sd)
+	mergeWork(t, src, wt, "feat")
+	testutil.Write(t, src, "data.db", "migrated\n")
+	wantSkip(t, src, wt, sd, "files that may be the only copy\n  data.db\n")
+	if err := os.Remove(filepath.Join(src, "data.db")); err != nil {
+		t.Fatal(err)
+	}
+	wantSkip(t, src, wt, sd, "files that may be the only copy\n  data.db\n")
+	testutil.Write(t, src, "data.db", "old data\n")
+	if code, out, _ := runCmd(t, src, sd, "prune", "--yes"); code != 0 || !strings.Contains(out, "1 removed") {
+		t.Errorf("with the original in place: exit %d:\n%s", code, out)
+	}
+}
+
+func TestPruneInactiveProfileDocker(t *testing.T) {
+	if _, err := exec.Command("docker", "compose", "version").Output(); err != nil || runtime.GOOS != "linux" {
+		t.Skip("needs docker compose with Linux containers")
+	}
+	src := testutil.Repo(t)
+	testutil.Write(t, src, ".gitignore", "/.env\n")
+	testutil.Write(t, src, "compose.yaml", "services:\n  debug:\n    image: busybox:stable\n    command: [\"true\"]\n    network_mode: none\n    profiles: [debug]\n")
+	testutil.Commit(t, src, "compose")
+	testutil.Write(t, src, ".env", "X=1\n")
+	wt := filepath.Join(filepath.Dir(src), "wt")
+	testutil.Git(t, src, "worktree", "add", "-b", "feat", wt)
+	sd := t.TempDir()
+	mustUp(t, wt, sd)
+	name := readFileEnv(t, wt, "COMPOSE_PROJECT_NAME")
+	t.Cleanup(func() { exec.Command("docker", "compose", "-p", name, "down", "-t", "0").Run() })
+	dockerCompose(t, wt, "--profile", "debug", "up", "-d")
+	dockerCompose(t, wt, "--profile", "debug", "wait", "debug")
+	mergeWork(t, src, wt, "feat")
+	if code, out, errs := runCmd(t, src, sd, "prune", "--yes"); code != 0 || !gone(t, wt) {
+		t.Errorf("exit %d:\n%s%s", code, out, errs)
+	}
 }
 
 // A container's shutdown can write to a bind mount: the files are checked again after it.

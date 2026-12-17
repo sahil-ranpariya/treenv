@@ -491,7 +491,7 @@ run `treenv prune --yes` to do it
 `git worktree remove` deletes ignored files without a word, and that can be the only copy of a local database. `treenv prune` looks at every file first, and skips a worktree unless it can show that nothing is lost:
 
 - **Its branch is merged** into the default branch, here or on `origin`: by merge commit, fast-forward, squash or rebase (the last two need git 2.43). It never fetches, so run `git fetch --prune` first. In a `git clone --bare` layout, set `remote.origin.fetch` to `+refs/heads/*:refs/remotes/origin/*`, or merges on the server are never seen.
-- **Its files can be made again:** dependency and cache folders, files treenv wrote that you haven't changed, and copies of what your main checkout has.
+- **Its files can be made again:** dependency and cache folders, env and Compose files treenv wrote that you haven't changed, and exact copies of what your main checkout has now.
 - **Nobody is using it:** no running Compose containers, no app on its ports and, on Linux, no process working in it.
 
 With `--yes` it checks everything again and then removes the worktree. It also removes its stopped containers, with anything they wrote outside a volume, as `treenv down` does. It never deletes a branch or a volume; it prints the `docker volume rm` command instead. There is no option to skip a check: to remove a worktree it won't, use `treenv rm`.

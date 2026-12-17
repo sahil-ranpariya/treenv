@@ -110,7 +110,7 @@ func copyMissing(env Env, files *written, src, target, rel string, max int64) er
 	if err := os.WriteFile(dst, data, fi.Mode().Perm()); err != nil {
 		return err
 	}
-	files.created(rel, data)
+	files.copy(rel, data)
 	return nil
 }
 

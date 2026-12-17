@@ -93,7 +93,16 @@ func removeWorktree(env Env, src, target string, force bool, recheck func() erro
 		if mine, err = ownProjects(env, reg, target, e.Projects); err != nil {
 			return err
 		}
-		composeDown(env, target, &slots.Entry{Projects: mine}) // volumes stay until git has removed the worktree
+		if recheck == nil {
+			composeDown(env, target, &slots.Entry{Projects: mine}) // volumes stay until git has removed the worktree
+		} else if compose.Available() {
+			// By name alone: with the compose file, down leaves the containers of inactive profiles.
+			for _, p := range mine {
+				if err := compose.Down("", p.Name); err != nil {
+					warnf(env, "%v", err)
+				}
+			}
+		}
 		warnEntryPorts(env, e)
 	}
 	if recheck != nil {

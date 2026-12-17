@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -78,24 +79,31 @@ func isAncestor(dir, a, b string) (bool, error) {
 	return err == nil, err
 }
 
-// hasOwnCommit reports whether ref's reflog records a commit made on it that it still contains.
-func hasOwnCommit(dir, ref string) (bool, error) {
+// reflog returns the commits in ref's reflog, newest first, and those of them that were made there.
+func reflog(dir, ref string) (all, made []string, err error) {
 	out, err := Run(dir, "--no-replace-objects", "log", "-g", "--no-show-signature", "--format=%H %gs", ref, "--")
 	if err != nil {
-		return false, err
+		return nil, nil, err
 	}
 	for _, line := range strings.Split(out, "\n") {
 		hash, msg, _ := strings.Cut(line, " ")
-		for _, p := range []string{"commit", "cherry-pick", "revert", "am:"} {
-			if !strings.HasPrefix(msg, p) {
-				continue
-			}
-			if own, err := isAncestor(dir, hash, ref); own || err != nil {
-				return own, err
-			}
+		all = append(all, hash)
+		if slices.ContainsFunc([]string{"commit", "cherry-pick", "revert", "am:"}, func(p string) bool { return strings.HasPrefix(msg, p) }) {
+			made = append(made, hash)
 		}
 	}
-	return false, nil
+	return all, made, nil
+}
+
+// hasOwnCommit reports whether ref's reflog records a commit made on it that it still contains.
+func hasOwnCommit(dir, ref string) (bool, error) {
+	_, made, err := reflog(dir, ref)
+	for _, hash := range made {
+		if own, err := isAncestor(dir, hash, ref); own || err != nil {
+			return own, err
+		}
+	}
+	return false, err
 }
 
 // tree returns ref's tree id. It comes from the commit, so a partial clone needs no tree object for it.

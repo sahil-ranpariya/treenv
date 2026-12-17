@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // writtenFile records, in a worktree's git directory, the files treenv wrote there and their hashes,
@@ -16,15 +17,19 @@ import (
 const writtenFile = "treenv-files.json"
 
 // written maps a worktree's files (slash-form paths) to the SHA-256 of what treenv last wrote. A file
-// not listed, or whose hash differs, holds someone else's bytes.
+// not listed, or whose hash differs, holds someone else's bytes. A plain copy's hash has the prefix
+// copied: its content is the user's, and the original may be gone by now.
 type written struct {
+	env          Env
 	gitDir       string
 	files, saved map[string]string
 }
 
+const copied = "copy:"
+
 // readWritten loads gitDir's record. One that can't be read counts as empty: then every file is the user's.
 func readWritten(env Env, gitDir string) *written {
-	w := &written{gitDir: gitDir}
+	w := &written{env: env, gitDir: gitDir}
 	b, err := os.ReadFile(filepath.Join(gitDir, writtenFile))
 	if err == nil {
 		err = json.Unmarshal(b, &w.files)
@@ -45,25 +50,34 @@ func hashOf(data []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-func (w *written) created(rel string, data []byte) { w.files[rel] = hashOf(data) }
+// copy records a plain copy. The caller saves, as there can be many.
+func (w *written) copy(rel string, data []byte) { w.files[rel] = copied + hashOf(data) }
+
+// created and replaced save at once: up can be killed while it waits for Docker or an install, and the
+// next up can't tell whose a file is.
+func (w *written) created(rel string, data []byte) {
+	w.files[rel] = hashOf(data)
+	w.save()
+}
 
 // replaced keeps the file treenv's only if it was until now: rewriting some keys of a file the user
 // edited doesn't make the rest treenv's.
 func (w *written) replaced(rel string, old, data []byte) {
-	if w.files[rel] == hashOf(old) {
+	if strings.TrimPrefix(w.files[rel], copied) == hashOf(old) {
 		w.created(rel, data)
 	} else {
 		delete(w.files, rel)
+		w.save()
 	}
 }
 
 // save writes the record if it changed. A failure only keeps prune away from the worktree.
-func (w *written) save(env Env) {
+func (w *written) save() {
 	if maps.Equal(w.files, w.saved) {
 		return
 	}
 	if err := writeJSON(w.gitDir, writtenFile, w.files); err != nil {
-		warnf(env, "%v", err)
+		warnf(w.env, "%v", err)
 		return
 	}
 	w.saved = maps.Clone(w.files)

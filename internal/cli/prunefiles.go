@@ -150,6 +150,7 @@ func (f *worktreeFiles) disposable(rel string, typ fs.FileMode) bool {
 	if name == compose.OverrideFile && startsWith(p, compose.OverrideHeader) {
 		return true
 	}
+	// Never equal for a plain copy, whose content only the source can vouch for.
 	if sum := f.written.files[rel]; sum != "" && fileHash(p) == sum {
 		return true
 	}

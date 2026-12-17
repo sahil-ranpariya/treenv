@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func matching(t *testing.T, wt string) []string {
 	var out []string
 	for rel, sum := range readWritten(Env{Stderr: os.Stderr}, gitDir).files {
 		b, err := os.ReadFile(filepath.Join(wt, filepath.FromSlash(rel)))
-		if h := sha256.Sum256(b); err == nil && hex.EncodeToString(h[:]) == sum {
+		if h := sha256.Sum256(b); err == nil && hex.EncodeToString(h[:]) == strings.TrimPrefix(sum, copied) {
 			out = append(out, rel)
 		}
 	}
@@ -97,6 +98,36 @@ func TestWrittenSavedWhenUpFails(t *testing.T) {
 	}
 	if got := matching(t, wt); !slices.Contains(got, "local.json") {
 		t.Errorf("recorded: %v", got)
+	}
+}
+
+// up can be killed while it waits for Docker: by then the record must be on disk.
+func TestWrittenSavedBeforeDockerRuns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake docker is a sh script")
+	}
+	src, wt, sd := writtenFixture(t)
+	testutil.Write(t, src, "compose.yaml", "services: {}\n")
+	testutil.Commit(t, src, "compose")
+	testutil.Git(t, wt, "merge", "--ff-only", "main")
+	gitDir, err := git.Dir(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := filepath.Join(t.TempDir(), "seen")
+	fakeDocker(t, `case "$*" in "compose version --short") echo 2.29.0;;
+*" config "*) cat '`+filepath.Join(gitDir, writtenFile)+`' >> '`+seen+`'; echo >> '`+seen+`'; echo '{"services":{}}';; esac`)
+	mustUp(t, wt, sd)
+	b, err := os.ReadFile(seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if !strings.Contains(runs[0], `".env"`) || !strings.Contains(runs[0], `"local.json"`) {
+		t.Errorf("at the first docker call: %s", runs[0])
+	}
+	if last := runs[len(runs)-1]; len(runs) < 2 || !strings.Contains(last, `"api/.env.development.local"`) {
+		t.Errorf("after the env files were written: %s", last)
 	}
 }
 

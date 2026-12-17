@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -79,5 +80,37 @@ func Unsaved(dir string) (string, error) {
 	if out != "" {
 		return "uncommitted changes", nil
 	}
+	lost, err := onlyInHeadLog(dir)
+	if err != nil {
+		return "", err
+	}
+	if lost {
+		return "commits that only its own reflog still holds", nil
+	}
 	return "", nil
+}
+
+// onlyInHeadLog reports whether a commit made in the worktree at dir, on a detached HEAD or a branch since
+// deleted, is in no branch or tag and not in its branch's reflog. git deletes HEAD's reflog with the worktree.
+func onlyInHeadLog(dir string) (bool, error) {
+	_, made, err := reflog(dir, "HEAD")
+	if err != nil {
+		return false, err
+	}
+	ref, err := Run(dir, "rev-parse", "--symbolic-full-name", "HEAD")
+	if err != nil {
+		return false, err
+	}
+	if ref != "HEAD" { // not detached
+		kept, _, err := reflog(dir, ref)
+		if err != nil {
+			return false, err
+		}
+		made = slices.DeleteFunc(made, func(h string) bool { return slices.Contains(kept, h) })
+	}
+	if len(made) == 0 {
+		return false, nil
+	}
+	out, err := Run(dir, append(append([]string{"--no-replace-objects", "rev-list", "--max-count=1"}, made...), "--not", "--all")...)
+	return out != "", err
 }

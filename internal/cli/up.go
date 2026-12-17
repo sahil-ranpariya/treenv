@@ -110,14 +110,16 @@ func runUp(env Env, arg string, reinstall bool) error {
 		return fmt.Errorf("%s was removed while treenv was starting", target)
 	}
 	files := readWritten(env, gitDir)
-	defer files.save(env) // also when up fails half-way
+	defer files.save() // also when up fails half-way
 	// Copy first: `compose config` fails on a service env_file that is still missing here.
 	if err := copyEnvFiles(env, files, src.Path, target); err != nil {
 		return err
 	}
+	files.save()
 	if err := copyIncluded(env, files, src.Path, target); err != nil {
 		return err
 	}
+	files.save()
 
 	projects := composeProjects(tracked, common, target, worktreeSlug(wt))
 	// A folder not checked out here (sparse cone) keeps its registry entry, so down and rm still find its
@@ -234,7 +236,6 @@ func runUp(env Env, arg string, reinstall bool) error {
 	if err := writeWorktreeVars(env, files, target, tracked, cfg, slot, name); err != nil {
 		return err
 	}
-	files.save(env) // installs can be interrupted
 
 	err = slots.Update(env.StateDir, func(r *slots.Registry) error {
 		if _, e := r.Find(target); e != nil {

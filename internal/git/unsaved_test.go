@@ -12,6 +12,7 @@ import (
 
 func TestUnsaved(t *testing.T) {
 	const (
+		lost   = "commits that only its own reflog still holds"
 		busy   = "a git operation is in progress"
 		hidden = "git is told to ignore changes to some tracked files (assume-unchanged or skip-worktree)"
 		filter = "tracked files go through a git filter, which can hide changes"
@@ -93,6 +94,22 @@ func TestUnsaved(t *testing.T) {
 			notesMerge(t, wt)
 			testutil.Git(t, wt, "notes", "merge", "--abort")
 		}, ""},
+		{"commit on a detached HEAD", func(t *testing.T, r, wt string) { detachedCommit(t, wt) }, lost},
+		{"the same, kept by a branch", func(t *testing.T, r, wt string) {
+			testutil.Git(t, wt, "branch", "keep", detachedCommit(t, wt))
+		}, ""},
+		{"commit on a deleted branch", func(t *testing.T, r, wt string) {
+			testutil.Git(t, wt, "checkout", "-b", "tmp")
+			commitFile(t, wt, "a", "tmp\n")
+			testutil.Git(t, wt, "checkout", "feat")
+			testutil.Git(t, wt, "branch", "-D", "tmp")
+		}, lost},
+		{"amended and rebased", func(t *testing.T, r, wt string) { // the old commits are in the branch's reflog
+			commitFile(t, wt, "b", "one\n")
+			testutil.Git(t, wt, "commit", "--amend", "-m", "again")
+			commitFile(t, r, "c", "main\n")
+			testutil.Git(t, wt, "rebase", "main")
+		}, ""},
 		{"a ref of its own", func(t *testing.T, r, wt string) { testutil.Git(t, wt, "update-ref", "refs/worktree/x", "HEAD") }, "has refs of its own (refs/worktree)"},
 		{"another worktree's ref", func(t *testing.T, r, wt string) { testutil.Git(t, r, "update-ref", "refs/worktree/x", "HEAD") }, ""},
 		{"submodule", func(t *testing.T, r, wt string) {
@@ -111,6 +128,16 @@ func TestUnsaved(t *testing.T) {
 			}
 		})
 	}
+}
+
+// detachedCommit commits without a branch, goes back to feat and returns the commit.
+func detachedCommit(t *testing.T, wt string) string {
+	t.Helper()
+	testutil.Git(t, wt, "checkout", "--detach")
+	commitFile(t, wt, "a", "detached\n")
+	hash := testutil.Git(t, wt, "rev-parse", "HEAD")
+	testutil.Git(t, wt, "checkout", "feat")
+	return hash
 }
 
 func notesMerge(t *testing.T, wt string) {

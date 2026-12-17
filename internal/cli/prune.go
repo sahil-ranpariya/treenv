@@ -73,6 +73,7 @@ func runPrune(env Env, yes bool) (failed int, err error) {
 			for _, p := range v.paths {
 				fmt.Fprintf(env.Stdout, "  %s\n", shown(p))
 			}
+			printUnnamed(env, v)
 			continue
 		}
 		removed++
@@ -109,12 +110,21 @@ func printKept(env Env, v verdict) {
 	}
 }
 
+// printUnnamed names the volumes nothing can link to a worktree that stays, now that its stopped
+// containers may be gone. It gives no command to delete them: the worktree may still need the data.
+func printUnnamed(env Env, v verdict) {
+	if len(v.unnamed) > 0 {
+		fmt.Fprintf(env.Stdout, "  unnamed volumes of its stopped containers, kept: %s\n", strings.Join(v.unnamed, " "))
+	}
+}
+
 // verdict is whether a worktree can go: why is the reason to keep it, "" if it can.
 type verdict struct {
 	why      string
 	paths    []string // the files behind why
 	merged   string   // how its branch was merged
 	volumes  []string // what removing it leaves behind
+	unnamed  []string // those of volumes that only their containers lead to
 	unlisted []string // Compose projects whose volumes couldn't be listed
 }
 
@@ -146,6 +156,7 @@ func pruneOne(env Env, path string) (v verdict, ok bool) {
 	})
 	var s skipped
 	if errors.As(err, &s) {
+		s.unnamed = v.unnamed
 		return s.verdict, true
 	}
 	if err == nil {
@@ -155,6 +166,7 @@ func pruneOne(env Env, path string) (v verdict, ok bool) {
 	ws, lerr := git.List(src.Path)
 	switch {
 	case lerr != nil || slices.ContainsFunc(ws, func(w git.Worktree) bool { return w.Path == path }):
+		printUnnamed(env, v)
 		return v, false
 	case folderExists(path): // git has forgotten it, so nothing but a person can finish the job
 		fmt.Fprintf(env.Stdout, "partially removed: delete %s by hand\n", shown(path))
@@ -284,6 +296,7 @@ func judge(env Env, path string, claim *slots.Claim, final bool) verdict {
 		names, err := compose.ProjectVolumes(p.Name)
 		anon, aerr := compose.AnonymousVolumes(ids)
 		v.volumes = append(append(v.volumes, names...), anon...)
+		v.unnamed = append(v.unnamed, anon...)
 		if err != nil || aerr != nil {
 			v.unlisted = append(v.unlisted, p.Name)
 		}
