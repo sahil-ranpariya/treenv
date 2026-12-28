@@ -86,14 +86,25 @@ func reflog(dir, ref string) (all, made, rebased []string, err error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	var msgs []string
+	var isMade []bool
 	for _, line := range strings.Split(out, "\n") {
 		hash, msg, _ := strings.Cut(line, " ")
-		all = append(all, hash)
-		if slices.ContainsFunc([]string{"commit", "cherry-pick", "revert", "am:"}, func(p string) bool { return strings.HasPrefix(msg, p) }) {
+		m := slices.ContainsFunc([]string{"commit", "cherry-pick", "revert", "am:"}, func(p string) bool { return strings.HasPrefix(msg, p) })
+		all, msgs, isMade = append(all, hash), append(msgs, msg), append(isMade, m)
+		if m {
 			made = append(made, hash)
 		}
-		if strings.HasPrefix(msg, "rebase (finish)") || strings.HasPrefix(msg, "pull --rebase (finish)") {
-			rebased = append(rebased, hash)
+	}
+	worked := false // walk oldest first
+	for i := len(all) - 1; i >= 0; i-- {
+		switch {
+		case isMade[i]:
+			worked = true
+		case strings.HasPrefix(msgs[i], "reset:"):
+			worked = false // the work is gone: a later rebase of what is left proves nothing
+		case worked && strings.Contains(msgs[i], "rebase") && strings.Contains(msgs[i], "(finish)"):
+			rebased = append(rebased, all[i])
 		}
 	}
 	return all, made, rebased, nil

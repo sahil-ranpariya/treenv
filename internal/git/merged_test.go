@@ -135,6 +135,11 @@ func TestMerged(t *testing.T) {
 			testutil.Git(t, wt, "rebase", "main")
 			testutil.Git(t, r, "merge", "--ff-only", "feat")
 		}, true, "merged"},
+		{"work reset away, then rebased empty", func(t *testing.T, r, wt string) {
+			testutil.Git(t, wt, "reset", "--hard", "main")
+			commitFile(t, r, "b", "b\n")
+			testutil.Git(t, wt, "rebase", "main")
+		}, false, "no commits of its own (or its reflog expired)"},
 		{"own commit dropped by reset", func(t *testing.T, r, wt string) { testutil.Git(t, wt, "reset", "--hard", "main") }, false, "no commits of its own (or its reflog expired)"},
 		{"expired reflog", func(t *testing.T, r, wt string) {
 			testutil.Git(t, r, "merge", "feat")
