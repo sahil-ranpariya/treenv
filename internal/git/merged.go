@@ -79,26 +79,45 @@ func isAncestor(dir, a, b string) (bool, error) {
 	return err == nil, err
 }
 
-// reflog returns the commits in ref's reflog, newest first, and those of them that were made there.
-func reflog(dir, ref string) (all, made []string, err error) {
+// reflog returns the commits in ref's reflog, newest first, those of them that were made there, and those
+// that a rebase finished on.
+func reflog(dir, ref string) (all, made, rebased []string, err error) {
 	out, err := Run(dir, "--no-replace-objects", "log", "-g", "--no-show-signature", "--format=%H %gs", ref, "--")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	var msgs []string
+	var isMade []bool
 	for _, line := range strings.Split(out, "\n") {
 		hash, msg, _ := strings.Cut(line, " ")
-		all = append(all, hash)
-		if slices.ContainsFunc([]string{"commit", "cherry-pick", "revert", "am:"}, func(p string) bool { return strings.HasPrefix(msg, p) }) {
+		m := slices.ContainsFunc([]string{"commit", "cherry-pick", "revert", "am:"}, func(p string) bool { return strings.HasPrefix(msg, p) })
+		all, msgs, isMade = append(all, hash), append(msgs, msg), append(isMade, m)
+		if m {
 			made = append(made, hash)
 		}
 	}
-	return all, made, nil
+	worked := false // walk oldest first
+	for i := len(all) - 1; i >= 0; i-- {
+		switch {
+		case isMade[i]:
+			worked = true
+		case strings.HasPrefix(msgs[i], "reset:"):
+			worked = false // the work is gone: a later rebase of what is left proves nothing
+		case worked && strings.Contains(msgs[i], "rebase") && strings.Contains(msgs[i], "(finish)"):
+			rebased = append(rebased, all[i])
+		}
+	}
+	return all, made, rebased, nil
 }
 
-// hasOwnCommit reports whether ref's reflog records a commit made on it that it still contains.
+// hasOwnCommit reports whether ref's reflog records a commit made on it that it still contains, or, after
+// a rebase has replaced it, the rebased result. A rebase alone proves nothing: an empty branch rebases too.
 func hasOwnCommit(dir, ref string) (bool, error) {
-	_, made, err := reflog(dir, ref)
-	for _, hash := range made {
+	_, made, rebased, err := reflog(dir, ref)
+	if len(made) == 0 {
+		return false, err
+	}
+	for _, hash := range append(made, rebased...) {
 		if own, err := isAncestor(dir, hash, ref); own || err != nil {
 			return own, err
 		}

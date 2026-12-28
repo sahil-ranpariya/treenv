@@ -93,7 +93,7 @@ func Unsaved(dir string) (string, error) {
 // onlyInHeadLog reports whether a commit made in the worktree at dir, on a detached HEAD or a branch since
 // deleted, is in no branch or tag and not in its branch's reflog. git deletes HEAD's reflog with the worktree.
 func onlyInHeadLog(dir string) (bool, error) {
-	_, made, err := reflog(dir, "HEAD")
+	_, made, _, err := reflog(dir, "HEAD")
 	if err != nil {
 		return false, err
 	}
@@ -102,7 +102,7 @@ func onlyInHeadLog(dir string) (bool, error) {
 		return false, err
 	}
 	if ref != "HEAD" { // not detached
-		kept, _, err := reflog(dir, ref)
+		kept, _, _, err := reflog(dir, ref)
 		if err != nil {
 			return false, err
 		}

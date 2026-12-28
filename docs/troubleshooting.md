@@ -70,7 +70,7 @@ A worktree goes only if treenv can show that nothing is lost. Each `skip` line s
 | Reason | What to do |
 |---|---|
 | `not merged` | Its work isn't in the default branch, here or on `origin`. Run `git fetch --prune` first: `prune` never fetches. A squash merge also looks unmerged if it was edited while merging, or if the same or neighbouring lines changed since. If you know it was merged, use `treenv rm`. |
-| `no commits of its own (or its reflog expired)` | A new branch looks exactly like a merged one. So does a branch merged more than 90 days ago, since git has dropped its history by then, and one you rebased and then merged by fast-forward or merge commit. If you know it was merged, use `treenv rm`. |
+| `no commits of its own (or its reflog expired)` | A new branch looks exactly like a merged one. So does a branch merged more than 90 days ago, since git has dropped its history by then. If you know it was merged, use `treenv rm`. |
 | `no net changes` | Its commits cancel out, so nothing shows whether it was merged. |
 | `can't check for a squash or rebase merge` | Needs git 2.43. Also shown when `.git/info/attributes` sets a merge driver, or a partial clone lacks the files. |
 | `can't tell the default branch` | Run `git remote set-head origin --auto`. |
